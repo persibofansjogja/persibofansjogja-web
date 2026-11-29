@@ -68,8 +68,10 @@ button,
 .news-heading .kicker{margin-bottom:10px}
 .news-heading h2{font:900 clamp(40px,6vw,62px)/.9 var(--heading);margin:0}
 .news-heading h2 span{color:var(--orange)}
-.news-refresh{font-size:9px;letter-spacing:.14em;color:#c6c0b8;border:1px solid var(--line);padding:13px 16px;white-space:nowrap}
-.news-refresh:hover{border-color:var(--orange);color:var(--orange)}
+.news-refresh{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;justify-content:center;background:transparent;font:700 9px/1 var(--body);letter-spacing:.14em;text-transform:uppercase;color:#c6c0b8;border:1px solid var(--line);padding:13px 16px;white-space:nowrap;text-decoration:none;cursor:pointer;transition:color .2s,border-color .2s,background .2s}
+.news-refresh:hover:not(:disabled){border-color:var(--orange);color:var(--orange)}
+.news-refresh:focus-visible{outline:2px solid var(--orange);outline-offset:3px}
+.news-refresh:disabled{opacity:.5;cursor:wait}
 .news-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .news-card{display:flex;flex-direction:column;min-height:250px;padding:24px;background:linear-gradient(145deg,#1b1b1b,#141414);border:1px solid rgba(255,255,255,.11);transition:border-color .2s,transform .2s}
 .news-card:hover{border-color:rgba(255,107,0,.55);transform:translateY(-3px)}
