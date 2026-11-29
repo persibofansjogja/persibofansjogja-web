@@ -860,12 +860,14 @@ def _fetch_berita_bojonegoro():
 
 
 def get_persibo_news(limit=40):
-    """Ambil berita dari RSS penerbit secara paralel, ekstrak thumbnail, dan cache 30 detik."""
+    """Ambil berita dari RSS penerbit secara paralel, ekstrak thumbnail, dan cache 5 menit."""
     global _NEWS_CACHE, _NEWS_CACHE_AT
 
     now = time.time()
     with _NEWS_CACHE_LOCK:
-        if _NEWS_CACHE and now - _NEWS_CACHE_AT < _NEWS_CACHE_TTL:
+        # Timestamp juga menandai cache kosong yang valid. Ini mencegah
+        # permintaan RSS berulang setiap request saat seluruh feed sedang gagal.
+        if _NEWS_CACHE_AT and now - _NEWS_CACHE_AT < _NEWS_CACHE_TTL:
             return _NEWS_CACHE[:limit]
 
     collected = []
