@@ -1,5 +1,5 @@
 """Public-facing pages and read-only endpoints."""
-from flask import Blueprint, Response, abort, jsonify, render_template, request
+from flask import Blueprint, Response, abort, jsonify, make_response, render_template, request
 from ..services.news import get_persibo_news
 from math import ceil
 from ..services.fixtures import _get_persibo_fixtures
@@ -133,7 +133,7 @@ def berita():
 
     start = (page - 1) * per_page
     articles = all_articles[start:start + per_page]
-    return render_template(
+    response = make_response(render_template(
         "berita.html",
         articles=articles,
         current_page=page,
@@ -144,7 +144,20 @@ def berita():
         previous_page=page - 1,
         next_page=page + 1,
         page_numbers=range(1, total_pages + 1),
-    )
+    ))
+
+    # Halaman berita adalah HTML SSR yang sama untuk semua pengunjung.
+    # Cache hanya respons sukses berisi berita; jangan menyimpan halaman kosong
+    # karena kondisi feed upstream yang sedang bermasalah.
+    if articles:
+        response.headers["Cache-Control"] = "public, max-age=0, must-revalidate"
+        response.headers["Vercel-CDN-Cache-Control"] = (
+            "public, s-maxage=60, stale-while-revalidate=300"
+        )
+    else:
+        response.headers["Cache-Control"] = "no-store"
+
+    return response
 
 
 @public_bp.get("/robots.txt")
