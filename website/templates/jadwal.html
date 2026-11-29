@@ -41,22 +41,34 @@
       {% if fixture_matches %}
         {% for m in fixture_matches %}
           <article class="fixture-card">
-            <div class="fixture-number">{{ "%02d"|format(loop.index) }}</div>
-            <div class="fixture-main">
+            <div class="fixture-card-top">
               <div class="fixture-meta">
-                <span>{{ m.date or 'Tanggal belum tersedia' }}</span>
+                <span class="fixture-date">{{ m.date or 'Tanggal belum tersedia' }}</span>
+                {% if m.matchweek %}<span class="fixture-week">PEKAN {{ m.matchweek }}</span>{% endif %}
                 {% if m.phase %}<span class="fixture-phase-tag">{{ m.phase }}</span>{% endif %}
-                <span class="fixture-status-tag {{ 'done' if m.status == 'Selesai' else '' }}">{{ m.status or 'Info' }}</span>
               </div>
-              <div class="fixture-raw">{{ m.raw or ((m.home or '') ~ ' vs ' ~ (m.away or '')) }}</div>
-              {% if m.time or m.venue %}
-                <div class="fixture-details">
-                  {% if m.time %}<span class="fixture-detail"><span aria-hidden="true">◷</span> {{ m.time }} WIB</span>{% endif %}
-                  {% if m.venue %}<span class="fixture-detail"><span aria-hidden="true">⌖</span> {{ m.venue }}</span>{% endif %}
-                </div>
-              {% endif %}
+              <span class="fixture-status-tag {{ 'done' if m.status == 'Selesai' else '' }}">{{ m.status or 'Info' }}</span>
             </div>
-            {% if m.score %}<div class="fixture-score">{{ m.score }}</div>{% else %}<div class="fixture-vs">VS</div>{% endif %}
+            <div class="fixture-matchup">
+              <div class="fixture-team fixture-team-home">
+                <span class="fixture-team-role">KANDANG</span>
+                <strong>{{ m.home or 'Tim kandang' }}</strong>
+              </div>
+              <div class="fixture-result">
+                {% if m.score %}<strong class="fixture-score">{{ m.score }}</strong>{% else %}<strong class="fixture-vs">VS</strong>{% endif %}
+                <span class="fixture-result-label">{{ 'SKOR AKHIR' if m.status == 'Selesai' else 'PERTANDINGAN' }}</span>
+              </div>
+              <div class="fixture-team fixture-team-away">
+                <span class="fixture-team-role">TANDANG</span>
+                <strong>{{ m.away or 'Tim tandang' }}</strong>
+              </div>
+            </div>
+            {% if m.time or m.venue %}
+              <div class="fixture-details">
+                {% if m.time %}<span class="fixture-detail"><span aria-hidden="true">◷</span><span><b>Kick-off</b>{{ m.time }} WIB</span></span>{% endif %}
+                {% if m.venue %}<span class="fixture-detail"><span aria-hidden="true">⌖</span><span><b>Stadion</b>{{ m.venue }}</span></span>{% endif %}
+              </div>
+            {% endif %}
           </article>
         {% endfor %}
       {% else %}
