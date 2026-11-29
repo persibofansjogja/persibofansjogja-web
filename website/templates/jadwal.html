@@ -56,7 +56,6 @@
               </div>
               <div class="fixture-result">
                 {% if m.score %}<strong class="fixture-score">{{ m.score }}</strong>{% else %}<strong class="fixture-vs">VS</strong>{% endif %}
-                <span class="fixture-result-label">{{ 'SKOR AKHIR' if m.status == 'Selesai' else 'PERTANDINGAN' }}</span>
               </div>
               <div class="fixture-team fixture-team-away">
                 <span class="fixture-team-role">TANDANG</span>
@@ -65,8 +64,8 @@
             </div>
             {% if m.time or m.venue %}
               <div class="fixture-details">
-                {% if m.time %}<span class="fixture-detail"><span aria-hidden="true">◷</span><span><b>Kick-off</b>{{ m.time }} WIB</span></span>{% endif %}
-                {% if m.venue %}<span class="fixture-detail"><span aria-hidden="true">⌖</span><span><b>Stadion</b>{{ m.venue }}</span></span>{% endif %}
+                {% if m.time %}<span class="fixture-detail"><span aria-hidden="true">◷</span><span>{{ m.time }} WIB</span></span>{% endif %}
+                {% if m.venue %}<span class="fixture-detail"><span aria-hidden="true">⌖</span><span>{{ m.venue }}</span></span>{% endif %}
               </div>
             {% endif %}
           </article>
