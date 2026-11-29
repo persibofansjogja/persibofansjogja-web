@@ -32,13 +32,12 @@
       const time = m.time || '';
       const venue = m.venue || '';
       const details = [
-        time ? `<span class="fixture-detail"><span aria-hidden="true">◷</span><span><b>Kick-off</b>${esc(time)} WIB</span></span>` : '',
-        venue ? `<span class="fixture-detail"><span aria-hidden="true">⌖</span><span><b>Stadion</b>${esc(venue)}</span></span>` : ''
+        time ? `<span class="fixture-detail"><span aria-hidden="true">◷</span><span>${esc(time)} WIB</span></span>` : '',
+        venue ? `<span class="fixture-detail"><span aria-hidden="true">⌖</span><span>${esc(venue)}</span></span>` : ''
       ].filter(Boolean).join('');
       const home = m.home || 'Tim kandang';
       const away = m.away || 'Tim tandang';
       const statusLabel = m.status || 'Info';
-      const resultLabel = m.status === 'Selesai' ? 'SKOR AKHIR' : 'PERTANDINGAN';
 
       return `<article class="fixture-card">
         <div class="fixture-card-top">
@@ -56,7 +55,6 @@
           </div>
           <div class="fixture-result">
             ${m.score ? `<strong class="fixture-score">${esc(m.score)}</strong>` : '<strong class="fixture-vs">VS</strong>'}
-            <span class="fixture-result-label">${resultLabel}</span>
           </div>
           <div class="fixture-team fixture-team-away">
             <span class="fixture-team-role">TANDANG</span>
