@@ -42,6 +42,7 @@
         <div class="fixture-main">
           <div class="fixture-meta">
             <span>${esc(m.date || 'Tanggal belum tersedia')}</span>
+            ${m.phase ? `<span class="fixture-phase-tag">${esc(m.phase)}</span>` : ''}
             <span class="fixture-status-tag ${m.status === 'Selesai' ? 'done' : ''}">${esc(m.status || 'Info')}</span>
           </div>
           <div class="fixture-raw">${esc(description)}</div>
