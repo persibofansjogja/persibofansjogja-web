@@ -106,3 +106,15 @@ button,
 @media(max-width:600px){.fixtures-hero{padding:65px 0 40px}.season-strip{gap:10px;padding:14px 12px;font-size:8px}.season-strip b{font-size:19px}.season-mark{display:none}.fixtures-content{padding-top:48px}.fixtures-heading{align-items:start}.fixtures-heading h2{font-size:37px}.fixture-card{grid-template-columns:28px 1fr 55px;gap:10px;padding:17px 13px}.fixture-number{font-size:20px}.fixture-score{font-size:21px}.fixture-raw{font-size:11px}.fixture-meta{font-size:9px;flex-wrap:wrap}.fixture-filters{gap:5px}.fixture-filter{padding:10px 12px;font-size:8px}}
 
 .fixture-status[hidden]{display:none!important}
+
+
+/* ===== PAGINASI BERITA ===== */
+.news-page-info{margin:-10px 0 18px;color:#8f8981;font-size:11px;letter-spacing:.04em}
+.news-pagination{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin:34px 0 8px}
+.news-page-numbers{display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:center}
+.news-page-link{display:inline-flex;align-items:center;justify-content:center;min-width:40px;min-height:40px;padding:0 12px;border:1px solid rgba(255,255,255,.14);color:#c6c0b8;font-size:11px;font-weight:700;text-decoration:none;transition:color .2s,border-color .2s,background .2s}
+.news-page-link:hover{border-color:var(--orange);color:var(--orange)}
+.news-page-link.is-current{border-color:var(--orange);background:var(--orange);color:#111}
+.news-page-direction{padding:0 15px}
+.news-page-link.is-disabled{opacity:.35;cursor:not-allowed}
+@media(max-width:480px){.news-pagination{gap:8px}.news-page-direction{min-width:unset;padding:0 10px}.news-page-link{min-width:36px;min-height:38px;padding:0 9px}}
