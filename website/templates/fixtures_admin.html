@@ -43,6 +43,7 @@
         <div><label for="score">Skor akhir</label><input id="score" maxlength="30" placeholder="2 - 1"></div>
         <div><label for="status-field">Status</label><select id="status-field"><option>Terjadwal</option><option>Selesai</option><option>Ditunda</option><option>Dibatalkan</option></select></div>
         <div><label for="matchweek">Pekan</label><input id="matchweek" type="number" min="1" max="99"></div>
+        <div><label for="phase">Fase Turnamen</label><select id="phase"><option value="">Belum dipilih (tanpa label)</option><option>Fase Grup</option><option>32 Besar</option><option>16 Besar</option><option>8 Besar</option><option>Semifinal</option><option>Final</option></select></div>
       </div>
       <div class="form-actions"><button type="submit" id="save">Simpan Pertandingan</button><button type="button" id="cancel" class="secondary" hidden>Batal Edit</button></div>
     </form>
@@ -50,7 +51,7 @@
 
   <section class="panel">
     <div class="toolbar"><div><h2>Arsip Tersimpan</h2><p class="muted hint">Edit akan membuat override manual. Tidak tersedia tombol hapus agar arsip tidak terhapus tanpa sengaja.</p></div><strong id="count">0 pertandingan</strong></div>
-    <div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Pertandingan</th><th>Skor</th><th>Status</th><th>Sumber</th><th>Aksi</th></tr></thead><tbody id="rows"><tr><td colspan="6" class="muted">Memuat arsip…</td></tr></tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Pertandingan</th><th>Skor</th><th>Status</th><th>Fase</th><th>Sumber</th><th>Aksi</th></tr></thead><tbody id="rows"><tr><td colspan="7" class="muted">Memuat arsip…</td></tr></tbody></table></div>
   </section>
 </main>
 <script>
@@ -58,7 +59,8 @@
   const $ = id => document.getElementById(id);
   const csrf = document.querySelector('meta[name="csrf-token"]').content;
   let fixtures = [];
-  const fields = ['home','away','date_iso','time','venue','score','matchweek'];
+  let editingOriginal = null;
+  const fields = ['home','away','date_iso','time','venue','score','matchweek','phase'];
   function say(message, type=''){ $('status').className='status '+type; $('status').textContent=message; }
   // Timestamp tetap disimpan dalam ISO 8601 di backend; hanya format tampilannya
   // yang diubah ke dd-mm-yyyy HH:mm:ss zona waktu Asia/Jakarta (WIB).
@@ -89,12 +91,12 @@
   function render(){
     $('count').textContent=`${fixtures.length} pertandingan`;
     const body=$('rows'); body.replaceChildren();
-    if(!fixtures.length){const tr=document.createElement('tr');tr.innerHTML='<td colspan="6" class="muted">Belum ada arsip. Tekan Ambil Data Terbaru dari iLeague atau tambahkan pertandingan manual.</td>';body.append(tr);return;}
+    if(!fixtures.length){const tr=document.createElement('tr');tr.innerHTML='<td colspan="7" class="muted">Belum ada arsip. Tekan Ambil Data Terbaru dari iLeague atau tambahkan pertandingan manual.</td>';body.append(tr);return;}
     fixtures.forEach(item=>{
       const tr=document.createElement('tr');
       const date=item.date || item.date_iso || '—';
       const match=`${item.home || '—'} vs ${item.away || '—'}`;
-      tr.innerHTML=`<td>${esc(date)}${item.time?`<br>${esc(item.time)} WIB`:''}</td><td><strong>${esc(match)}</strong>${item.venue?`<br><span class="muted">${esc(item.venue)}</span>`:''}</td><td>${esc(item.score || 'VS')}</td><td>${esc(item.status || '—')}</td><td><span class="pill">${item.manual_override?'Manual admin':'iLeague'}</span></td><td><button class="row-btn secondary" type="button">Edit</button></td>`;
+      tr.innerHTML=`<td>${esc(date)}${item.time?`<br>${esc(item.time)} WIB`:''}</td><td><strong>${esc(match)}</strong>${item.venue?`<br><span class="muted">${esc(item.venue)}</span>`:''}</td><td>${esc(item.score || 'VS')}</td><td>${esc(item.status || '—')}</td><td>${item.phase?`<span class="pill">${esc(item.phase)}</span>`:'—'}</td><td><span class="pill">${item.manual_override?'Manual admin':'iLeague'}</span></td><td><button class="row-btn secondary" type="button">Edit</button></td>`;
       tr.querySelector('button').addEventListener('click',()=>edit(item)); body.append(tr);
     });
   }
@@ -107,16 +109,25 @@
     catch(error){say(error.message,'err');}
   }
   function edit(item){
+    editingOriginal = {...item};
     $('form-title').textContent='Edit Pertandingan';$('match_url').value=item.match_url||'';
     fields.forEach(field=>$(field).value=item[field]??'');$('status-field').value=item.status||'Terjadwal';
     $('save').textContent='Simpan Perubahan';$('cancel').hidden=false;window.scrollTo({top:0,behavior:'smooth'});
   }
-  function reset(){ $('fixture-form').reset();$('match_url').value='';$('form-title').textContent='Tambah Pertandingan Manual';$('save').textContent='Simpan Pertandingan';$('cancel').hidden=true; }
+  function reset(){ editingOriginal=null;$('fixture-form').reset();$('match_url').value='';$('form-title').textContent='Tambah Pertandingan Manual';$('save').textContent='Simpan Pertandingan';$('cancel').hidden=true; }
   $('fixture-form').addEventListener('submit',async event=>{
     event.preventDefault();
     const data={};fields.forEach(field=>data[field]=$(field).value);data.status=$('status-field').value;
     if(data.matchweek==='') delete data.matchweek;
     const key=$('match_url').value; const method=key?'PATCH':'POST';
+    // If only the phase changed, update that column alone so iLeague can keep
+    // refreshing the match's date, status, score, and other source fields.
+    if(key && editingOriginal && data.phase !== (editingOriginal.phase || '') &&
+       fields.filter(field=>field!=='phase').every(field =>
+         String(data[field] ?? '') === String(editingOriginal[field] ?? '')) &&
+       data.status === (editingOriginal.status || 'Terjadwal')) {
+      Object.keys(data).forEach(field=>{if(field!=='phase') delete data[field];});
+    }
     try{say('Menyimpan pertandingan…');await api('/fixtures-admin/api',method,{match_url:key,data});say('Pertandingan berhasil disimpan sebagai arsip.','ok');reset();await load();}
     catch(error){say(error.message,'err');}
   });

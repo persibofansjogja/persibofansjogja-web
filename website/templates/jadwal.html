@@ -45,6 +45,7 @@
             <div class="fixture-main">
               <div class="fixture-meta">
                 <span>{{ m.date or 'Tanggal belum tersedia' }}</span>
+                {% if m.phase %}<span class="fixture-phase-tag">{{ m.phase }}</span>{% endif %}
                 <span class="fixture-status-tag {{ 'done' if m.status == 'Selesai' else '' }}">{{ m.status or 'Info' }}</span>
               </div>
               <div class="fixture-raw">{{ m.raw or ((m.home or '') ~ ' vs ' ~ (m.away or '')) }}</div>
