@@ -88,3 +88,81 @@ def test_security_headers_are_present(client):
     assert response.headers["X-Frame-Options"] == "DENY"
     assert response.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
     assert "geolocation=()" in response.headers["Permissions-Policy"]
+
+
+def test_news_pagination_shows_five_articles_per_page(client, monkeypatch):
+    articles = [
+        {
+            "title": f"Berita {index}",
+            "link": f"https://example.com/berita-{index}",
+            "source": "Media",
+            "published": "29 November 2026",
+            "summary": "Ringkasan berita",
+            "image": None,
+        }
+        for index in range(1, 13)
+    ]
+    monkeypatch.setattr(public, "get_persibo_news", lambda: articles)
+
+    first_page = client.get("/berita")
+    first_html = first_page.get_data(as_text=True)
+    assert first_page.status_code == 200
+    assert first_html.count('class="news-card"') == 5
+    assert "Berita 1" in first_html
+    assert "Berita 5" in first_html
+    assert "Berita 6" not in first_html
+    assert 'href="/berita?page=2"' in first_html
+
+    second_page = client.get("/berita?page=2")
+    second_html = second_page.get_data(as_text=True)
+    assert second_page.status_code == 200
+    assert second_html.count('class="news-card"') == 5
+    assert "Berita 6" in second_html
+    assert "Berita 10" in second_html
+    assert "Berita 5" not in second_html
+
+    third_page = client.get("/berita?page=3")
+    third_html = third_page.get_data(as_text=True)
+    assert third_page.status_code == 200
+    assert third_html.count('class="news-card"') == 2
+    assert "Berita 11" in third_html
+    assert "Berita 12" in third_html
+
+
+def test_news_pagination_rejects_page_beyond_last_page(client, monkeypatch):
+    monkeypatch.setattr(public, "get_persibo_news", lambda: [{"title": "Berita"}])
+    response = client.get("/berita?page=2")
+    assert response.status_code == 404
+
+
+def test_news_page_sets_vercel_edge_cache_headers(client, monkeypatch):
+    monkeypatch.setattr(
+        public,
+        "get_persibo_news",
+        lambda: [{
+            "title": "Berita Persibo",
+            "link": "https://example.com/berita-persibo",
+            "source": "Media",
+            "published": "29 November 2026",
+            "summary": "Ringkasan berita",
+            "image": None,
+        }],
+    )
+
+    response = client.get("/berita")
+
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "public, max-age=0, must-revalidate"
+    assert response.headers["Vercel-CDN-Cache-Control"] == (
+        "public, s-maxage=60, stale-while-revalidate=300"
+    )
+
+
+def test_empty_news_page_is_not_cached(client, monkeypatch):
+    monkeypatch.setattr(public, "get_persibo_news", lambda: [])
+
+    response = client.get("/berita")
+
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "Vercel-CDN-Cache-Control" not in response.headers
