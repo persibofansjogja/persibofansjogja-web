@@ -9,7 +9,7 @@ from datetime import datetime
 from flask import Blueprint, jsonify, redirect, render_template, request, session
 
 from ..services.fixtures import (
-    _load_saved_fixtures, _supabase_config, _upsert_admin_fixture,
+    _load_saved_fixtures, _supabase_config, _upsert_admin_fixture, _set_fixture_phase,
     sync_persibo_fixtures, get_fixture_auto_sync_state,
     fixture_auto_sync_due, record_fixture_sync_state,
 )
@@ -22,7 +22,7 @@ from ..utils.security import (
 admin_bp = Blueprint("admin", __name__)
 logger = logging.getLogger(__name__)
 ADMIN_HOST = "admin.persibofansjogja.web.id"
-FIXTURE_FIELDS = {"date", "date_iso", "time", "home", "away", "venue", "score", "status", "matchweek"}
+FIXTURE_FIELDS = {"date", "date_iso", "time", "home", "away", "venue", "score", "status", "matchweek", "phase"}
 
 
 def _is_admin_host():
@@ -159,7 +159,13 @@ def fixtures_admin_api():
             return jsonify(error="Tanggal pertandingan tidak valid."), 400
     if "status" in cleaned and cleaned["status"] not in {"Terjadwal", "Selesai", "Ditunda", "Dibatalkan"}:
         return jsonify(error="Status pertandingan tidak dikenal."), 400
+    if "phase" in cleaned and cleaned["phase"] not in {"", "Fase Grup", "32 Besar", "16 Besar", "8 Besar", "Semifinal", "Final"}:
+        return jsonify(error="Fase turnamen tidak dikenal."), 400
     try:
+        # A phase-only edit must not freeze the rest of an iLeague-sourced fixture.
+        if request.method == "PATCH" and set(cleaned) == {"phase"}:
+            _set_fixture_phase(match_url, cleaned["phase"])
+            return jsonify(ok=True, message="Fase turnamen berhasil diperbarui.")
         _upsert_admin_fixture(match_url, cleaned)
         return jsonify(ok=True, message="Data pertandingan berhasil disimpan sebagai arsip manual.")
     except Exception as exc:
