@@ -120,3 +120,15 @@ button,
 .news-page-direction{padding:0 15px}
 .news-page-link.is-disabled{opacity:.35;cursor:not-allowed}
 @media(max-width:480px){.news-pagination{gap:8px}.news-page-direction{min-width:unset;padding:0 10px}.news-page-link{min-width:36px;min-height:38px;padding:0 9px}}
+
+
+/* Jarak kanan tombol muat ulang pada halaman jadwal & hasil */
+.fixtures-heading .news-refresh {
+  margin-right: 16px;
+}
+
+@media (max-width: 600px) {
+  .fixtures-heading .news-refresh {
+    margin-right: 12px;
+  }
+}
