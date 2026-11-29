@@ -3,7 +3,9 @@
 {% block title %}Berita Persibo Bojonegoro | Persibo Fans Jogja{% endblock %}
 {% block head_meta %}
   <meta name="description" content="Kumpulan berita terbaru Persibo Bojonegoro dari berbagai media online. Ikuti kabar Laskar Angling Dharma bersama Persibo Fans Jogja.">
-  <link rel="canonical" href="https://persibofansjogja.web.id/berita">
+  <link rel="canonical" href="https://persibofansjogja.web.id/berita{% if current_page > 1 %}?page={{ current_page }}{% endif %}">
+  {% if has_previous %}<link rel="prev" href="https://persibofansjogja.web.id/berita?page={{ previous_page }}">{% endif %}
+  {% if has_next %}<link rel="next" href="https://persibofansjogja.web.id/berita?page={{ next_page }}">{% endif %}
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Persibo Fans Jogja">
@@ -32,6 +34,7 @@
       </div>
 
       {% if articles %}
+      <p class="news-page-info">Menampilkan {{ articles|length }} dari {{ total_articles }} berita · Halaman {{ current_page }}{% if total_pages %} dari {{ total_pages }}{% endif %}</p>
       <div class="news-grid">
         {% for article in articles %}
         <article class="news-card">
@@ -61,6 +64,32 @@
         <p>Feed berita sedang tidak merespons atau belum ada artikel yang tersedia. Silakan coba beberapa saat lagi.</p>
         <a class="button button-primary" href="/berita">Coba lagi <span>↻</span></a>
       </div>
+      {% endif %}
+
+      {% if total_pages > 1 %}
+      <nav class="news-pagination" aria-label="Navigasi halaman berita">
+        {% if has_previous %}
+        <a class="news-page-link news-page-direction" href="{{ url_for('public.berita', page=previous_page) }}" rel="prev" aria-label="Halaman sebelumnya">← Sebelumnya</a>
+        {% else %}
+        <span class="news-page-link news-page-direction is-disabled" aria-disabled="true">← Sebelumnya</span>
+        {% endif %}
+
+        <div class="news-page-numbers">
+          {% for page_number in page_numbers %}
+          {% if page_number == current_page %}
+          <span class="news-page-link is-current" aria-current="page">{{ page_number }}</span>
+          {% else %}
+          <a class="news-page-link" href="{{ url_for('public.berita', page=page_number) }}" aria-label="Halaman {{ page_number }}">{{ page_number }}</a>
+          {% endif %}
+          {% endfor %}
+        </div>
+
+        {% if has_next %}
+        <a class="news-page-link news-page-direction" href="{{ url_for('public.berita', page=next_page) }}" rel="next" aria-label="Halaman berikutnya">Berikutnya →</a>
+        {% else %}
+        <span class="news-page-link news-page-direction is-disabled" aria-disabled="true">Berikutnya →</span>
+        {% endif %}
+      </nav>
       {% endif %}
 
       <p class="news-disclaimer">Berita dikumpulkan otomatis dari RSS Google News. Judul, ringkasan, dan tautan mengarah ke media penerbit masing-masing. Hak cipta konten tetap milik penerbit asli.</p>
