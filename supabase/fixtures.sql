@@ -21,6 +21,8 @@ create table if not exists public.fixtures (
 );
 
 alter table public.fixtures add column if not exists manual_override boolean not null default false;
+-- Optional tournament phase assigned manually by an administrator.
+alter table public.fixtures add column if not exists phase text not null default '';
 
 create index if not exists fixtures_date_iso_idx on public.fixtures (date_iso);
 create index if not exists fixtures_status_idx on public.fixtures (status);
