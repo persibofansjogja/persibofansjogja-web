@@ -28,27 +28,42 @@
       return;
     }
 
-    list.innerHTML = visible.map((m, i) => {
+    list.innerHTML = visible.map(m => {
       const time = m.time || '';
       const venue = m.venue || '';
       const details = [
-        time ? `<span class="fixture-detail"><span aria-hidden="true">◷</span> ${esc(time)} WIB</span>` : '',
-        venue ? `<span class="fixture-detail"><span aria-hidden="true">⌖</span> ${esc(venue)}</span>` : ''
+        time ? `<span class="fixture-detail"><span aria-hidden="true">◷</span><span><b>Kick-off</b>${esc(time)} WIB</span></span>` : '',
+        venue ? `<span class="fixture-detail"><span aria-hidden="true">⌖</span><span><b>Stadion</b>${esc(venue)}</span></span>` : ''
       ].filter(Boolean).join('');
-      const description = m.raw || `${m.home || ''} vs ${m.away || ''}`;
+      const home = m.home || 'Tim kandang';
+      const away = m.away || 'Tim tandang';
+      const statusLabel = m.status || 'Info';
+      const resultLabel = m.status === 'Selesai' ? 'SKOR AKHIR' : 'PERTANDINGAN';
 
       return `<article class="fixture-card">
-        <div class="fixture-number">${String(i + 1).padStart(2, '0')}</div>
-        <div class="fixture-main">
+        <div class="fixture-card-top">
           <div class="fixture-meta">
-            <span>${esc(m.date || 'Tanggal belum tersedia')}</span>
+            <span class="fixture-date">${esc(m.date || 'Tanggal belum tersedia')}</span>
+            ${m.matchweek ? `<span class="fixture-week">PEKAN ${esc(m.matchweek)}</span>` : ''}
             ${m.phase ? `<span class="fixture-phase-tag">${esc(m.phase)}</span>` : ''}
-            <span class="fixture-status-tag ${m.status === 'Selesai' ? 'done' : ''}">${esc(m.status || 'Info')}</span>
           </div>
-          <div class="fixture-raw">${esc(description)}</div>
-          ${details ? `<div class="fixture-details">${details}</div>` : ''}
+          <span class="fixture-status-tag ${m.status === 'Selesai' ? 'done' : ''}">${esc(statusLabel)}</span>
         </div>
-        ${m.score ? `<div class="fixture-score">${esc(m.score)}</div>` : '<div class="fixture-vs">VS</div>'}
+        <div class="fixture-matchup">
+          <div class="fixture-team fixture-team-home">
+            <span class="fixture-team-role">KANDANG</span>
+            <strong>${esc(home)}</strong>
+          </div>
+          <div class="fixture-result">
+            ${m.score ? `<strong class="fixture-score">${esc(m.score)}</strong>` : '<strong class="fixture-vs">VS</strong>'}
+            <span class="fixture-result-label">${resultLabel}</span>
+          </div>
+          <div class="fixture-team fixture-team-away">
+            <span class="fixture-team-role">TANDANG</span>
+            <strong>${esc(away)}</strong>
+          </div>
+        </div>
+        ${details ? `<div class="fixture-details">${details}</div>` : ''}
       </article>`;
     }).join('');
   }
