@@ -70,7 +70,7 @@ def _fetch_persibo_fixtures():
     base = "https://ileague.id/fixtures/index/LIGA_NUSANTARA_2026-27"
     result = {
         "matches": [], "source": base,
-        "updated": datetime.now().strftime("%d-%m-%Y %H:%M WIB"),
+        "updated": datetime.now(JAKARTA_TZ).strftime("%d-%m-%Y %H:%M:%S WIB"),
         "error": None
     }
     try:
@@ -243,6 +243,25 @@ def _supabase_config():
 
 SYNC_STATE_TABLE = "fixture_sync_state"
 JAKARTA_TZ = ZoneInfo("Asia/Jakarta")
+
+
+def _format_wib_datetime(value):
+    """Format archive timestamps as dd-mm-yyyy hh:mm:ss WIB."""
+    if not value:
+        return ""
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        raw = str(value).strip()
+        try:
+            parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            # Preserve an unrecognized legacy value rather than displaying a
+            # fabricated timestamp. Known ISO values are always normalized.
+            return raw
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=JAKARTA_TZ)
+    return parsed.astimezone(JAKARTA_TZ).strftime("%d-%m-%Y %H:%M:%S WIB")
 
 
 def _sync_state_request(method="GET", row=None):
@@ -420,7 +439,9 @@ def _load_saved_fixtures():
     return {
         "matches": matches,
         "source": ILEAGUE_SEASON_URL,
-        "updated": max((row.get("updated_at", "") for row in record_rows if isinstance(row, dict)), default=""),
+        "updated": _format_wib_datetime(
+            max((row.get("updated_at", "") for row in record_rows if isinstance(row, dict)), default="")
+        ),
         "error": None,
         "storage": "supabase",
         "archived": True,
