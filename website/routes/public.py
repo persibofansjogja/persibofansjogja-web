@@ -1,6 +1,7 @@
 """Public-facing pages and read-only endpoints."""
-from flask import Blueprint, Response, jsonify, render_template, request
+from flask import Blueprint, Response, abort, jsonify, render_template, request
 from ..services.news import get_persibo_news
+from math import ceil
 from ..services.fixtures import _get_persibo_fixtures
 
 public_bp = Blueprint("public", __name__)
@@ -114,7 +115,36 @@ def api_jadwal_persibo():
 
 @public_bp.get("/berita")
 def berita():
-    return render_template("berita.html", articles=get_persibo_news())
+    """Tampilkan berita dalam halaman berisi maksimal lima artikel."""
+    per_page = 5
+    try:
+        page = int(request.args.get("page", 1))
+    except (TypeError, ValueError):
+        page = 1
+
+    # Nomor halaman harus positif; nilai tidak valid dikembalikan ke halaman pertama.
+    page = max(page, 1)
+    all_articles = get_persibo_news() or []
+    total_articles = len(all_articles)
+    total_pages = ceil(total_articles / per_page)
+
+    if total_pages and page > total_pages:
+        abort(404)
+
+    start = (page - 1) * per_page
+    articles = all_articles[start:start + per_page]
+    return render_template(
+        "berita.html",
+        articles=articles,
+        current_page=page,
+        total_pages=total_pages,
+        total_articles=total_articles,
+        has_previous=page > 1,
+        has_next=page < total_pages,
+        previous_page=page - 1,
+        next_page=page + 1,
+        page_numbers=range(1, total_pages + 1),
+    )
 
 
 @public_bp.get("/robots.txt")
