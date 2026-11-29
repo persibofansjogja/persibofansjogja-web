@@ -142,3 +142,101 @@ button,
     box-sizing: border-box;
   }
 }
+
+
+/* Fixture card: consistent match information hierarchy */
+.fixture-card{
+  display:block;
+  padding:20px 22px;
+  border:1px solid var(--line);
+  background:#171717;
+}
+.fixture-card-top{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:12px;
+  padding-bottom:14px;
+  border-bottom:1px solid var(--line);
+}
+.fixture-card .fixture-meta{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:7px 10px;
+  margin:0;
+  min-width:0;
+  line-height:1.5;
+}
+.fixture-date{color:#d0ccc5;font-weight:700;letter-spacing:.02em}
+.fixture-week{color:#858078;font-size:9px;letter-spacing:.08em}
+.fixture-card .fixture-phase-tag{font-weight:700}
+.fixture-card .fixture-status-tag{
+  flex:0 0 auto;
+  color:var(--orange);
+  border:1px solid rgba(255,107,0,.4);
+  padding:5px 8px;
+  font-size:9px;
+  line-height:1.2;
+  font-weight:700;
+  letter-spacing:.06em;
+  text-transform:uppercase;
+}
+.fixture-card .fixture-status-tag.done{color:#b8b4ad;border-color:#555}
+.fixture-matchup{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(76px,.45fr) minmax(0,1fr);
+  align-items:center;
+  gap:16px;
+  padding:21px 4px;
+}
+.fixture-team{display:flex;flex-direction:column;gap:7px;min-width:0}
+.fixture-team-home{text-align:left;align-items:flex-start}
+.fixture-team-away{text-align:right;align-items:flex-end}
+.fixture-team-role{
+  color:#817b73;
+  font-size:8px;
+  font-weight:700;
+  letter-spacing:.13em;
+}
+.fixture-team strong{
+  color:#f1eee8;
+  font:800 clamp(14px,2vw,19px)/1.25 var(--heading);
+  overflow-wrap:anywhere;
+}
+.fixture-result{display:flex;flex-direction:column;align-items:center;gap:5px;text-align:center}
+.fixture-card .fixture-score,.fixture-card .fixture-vs{
+  display:block;
+  color:var(--orange);
+  font:900 clamp(23px,3vw,30px)/1 var(--heading);
+  white-space:nowrap;
+}
+.fixture-card .fixture-vs{color:#aaa;font-size:22px}
+.fixture-result-label{color:#777;font-size:8px;font-weight:700;letter-spacing:.1em}
+.fixture-card .fixture-details{
+  display:flex;
+  flex-wrap:wrap;
+  gap:12px 24px;
+  margin:0;
+  padding-top:13px;
+  border-top:1px solid var(--line);
+  color:#aaa;
+  font-size:11px;
+}
+.fixture-card .fixture-detail{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.fixture-card .fixture-detail>span:first-child{color:var(--orange);font-size:14px}
+.fixture-card .fixture-detail>span:last-child{display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.fixture-card .fixture-detail b{color:#777;font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+@media(max-width:600px){
+  .fixture-card{padding:15px 13px}
+  .fixture-card-top{gap:8px;padding-bottom:12px}
+  .fixture-card .fixture-meta{gap:6px 8px;font-size:9px}
+  .fixture-card .fixture-status-tag{font-size:8px;padding:4px 6px}
+  .fixture-matchup{grid-template-columns:minmax(0,1fr) 54px minmax(0,1fr);gap:7px;padding:18px 0}
+  .fixture-team strong{font-size:13px;line-height:1.3}
+  .fixture-team-role{font-size:7px}
+  .fixture-card .fixture-score{font-size:22px}
+  .fixture-card .fixture-vs{font-size:18px}
+  .fixture-result-label{font-size:7px}
+  .fixture-card .fixture-details{gap:10px 16px;font-size:10px}
+}
