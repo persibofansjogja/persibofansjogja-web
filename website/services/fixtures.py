@@ -431,7 +431,7 @@ def _load_saved_fixtures():
     for row in record_rows:
         item = {k: row.get(k) for k in (
             "raw", "date", "date_iso", "time", "home", "away", "opponent",
-            "venue", "score", "status", "match_url", "matchweek", "manual_override"
+            "venue", "score", "status", "match_url", "matchweek", "manual_override", "phase"
         )}
         item["cells"] = []
         matches.append(item)
@@ -460,13 +460,18 @@ def _save_fixtures(matches):
     protected_response = requests.get(
         f"{url}/rest/v1/{table}",
         headers=_supabase_headers(key),
-        params={"select": "match_url", "manual_override": "eq.true", "limit": "2000"},
+        params={"select": "match_url,phase,manual_override", "limit": "2000"},
         timeout=12,
     )
     _check_supabase_response(protected_response, "membaca override manual")
+    existing_phases = {
+        row.get("match_url"): (row.get("phase") or "")
+        for row in protected_response.json()
+        if isinstance(row, dict) and row.get("match_url")
+    }
     protected = {
         row.get("match_url") for row in protected_response.json()
-        if isinstance(row, dict) and row.get("match_url")
+        if isinstance(row, dict) and row.get("match_url") and row.get("manual_override")
     }
     rows = []
     skipped_manual = 0
@@ -490,6 +495,8 @@ def _save_fixtures(matches):
             "score": match.get("score", ""),
             "status": match.get("status", "Terjadwal"),
             "matchweek": match.get("matchweek"),
+            # Keep admin-assigned phase when the iLeague sync updates the match.
+            "phase": existing_phases.get(match_url, ""),
             "source": "ileague",
             "manual_override": False,
         })
@@ -537,6 +544,22 @@ def _upsert_admin_fixture(match_url, values):
         timeout=15,
     )
     response.raise_for_status()
+
+
+def _set_fixture_phase(match_url, phase):
+    """Update only the phase field without marking the fixture as a full manual override."""
+    config = _supabase_config()
+    if not config:
+        raise RuntimeError("Konfigurasi Supabase belum tersedia.")
+    url, key, table = config
+    response = requests.patch(
+        f"{url}/rest/v1/{table}",
+        headers=_supabase_headers(key, "return=minimal"),
+        params={"match_url": f"eq.{match_url}"},
+        json={"phase": phase or ""},
+        timeout=15,
+    )
+    _check_supabase_response(response, "memperbarui fase turnamen")
 
 
 def sync_persibo_fixtures():
