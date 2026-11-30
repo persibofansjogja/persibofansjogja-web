@@ -329,8 +329,9 @@ def _next_fixture_and_interval(now=None):
     delta_minutes = (next_match - now).total_seconds() / 60
     if -180 <= delta_minutes <= 180:
         interval = 15
-    elif delta_minutes <= 24 * 60:
-        interval = 30
+    elif delta_minutes <= 30 * 60:
+        # Keep the H-1 notification window observable despite scheduler jitter.
+        interval = 15
     elif delta_minutes <= 72 * 60:
         interval = 60
     else:
@@ -578,9 +579,30 @@ def sync_persibo_fixtures():
                 _check_supabase_response(protected_response, "membaca override manual")
                 protected_urls = {r.get("match_url") for r in protected_response.json() if isinstance(r, dict)}
                 protected_count = sum(1 for m in result["matches"] if m.get("match_url") in protected_urls)
+            previous_by_url = {}
+            if protected_config:
+                previous_response = requests.get(
+                    f"{url}/rest/v1/{table}", headers=_supabase_headers(key),
+                    params={"select": "match_url,date_iso,time,home,away,status,score",
+                            "limit": "2000"}, timeout=12,
+                )
+                _check_supabase_response(previous_response, "membaca data sebelum sinkronisasi")
+                previous_by_url = {
+                    row.get("match_url"): row for row in previous_response.json()
+                    if isinstance(row, dict) and row.get("match_url")
+                }
             result["saved_count"] = _save_fixtures(result["matches"])
             result["skipped_manual"] = protected_count
             result["storage"] = "supabase" if _supabase_config() else "memory-only"
+            if protected_config:
+                try:
+                    from .push_notifications import process_match_notifications
+                    result["notifications"] = process_match_notifications(
+                        result["matches"], previous_by_url=previous_by_url
+                    )
+                except Exception as notification_error:
+                    # Notification failure must not invalidate fixture synchronization.
+                    result["notification_error"] = str(notification_error)[:500]
         except Exception as exc:
             result["storage_error"] = str(exc)[:1600]
     return result
