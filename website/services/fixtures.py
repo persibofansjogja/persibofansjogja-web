@@ -473,23 +473,30 @@ def _save_fixtures(matches):
         if not match_url:
             continue
         old = existing.get(match_url, {})
-        stored_locks = old.get("manual_override_fields")
-        if isinstance(stored_locks, list):
-            # An explicitly empty list means the administrator unlocked every
-            # field; do not reinterpret it as a legacy global override.
-            locked = stored_locks
-        else:
-            # Compatibility for rows created before the per-column field existed.
-            locked = list(fields) if old.get("manual_override") else []
+        locked = old.get("manual_override_fields") or []
+        # Legacy global overrides remain protected until individually adjusted.
+        if old.get("manual_override") and not locked:
+            locked = list(fields)
         locked = set(locked)
         skipped_manual += bool(locked)
-        row = {"match_url": match_url, "raw": match.get("raw", ""),
-               "opponent": match.get("opponent", ""), "source": "ileague",
-               "manual_override_fields": sorted(locked),
-               "manual_override": bool(locked)}
+        # PostgREST bulk upserts require every object in the JSON array to
+        # contain the same keys. Keep a uniform row shape and copy the archived
+        # value for locked fields instead of omitting those keys.
+        row = {
+            "match_url": match_url,
+            "raw": match.get("raw", ""),
+            "opponent": match.get("opponent", ""),
+            "source": "ileague",
+            "manual_override_fields": sorted(locked),
+            "manual_override": bool(locked),
+        }
         for field in fields:
-            if field not in locked:
-                row[field] = match.get(field, "Terjadwal" if field == "status" else "")
+            if field in locked:
+                row[field] = old.get(field)
+            else:
+                row[field] = match.get(
+                    field, "Terjadwal" if field == "status" else ""
+                )
         rows.append(row)
     if not rows:
         return 0
