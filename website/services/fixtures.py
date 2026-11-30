@@ -467,36 +467,41 @@ def _save_fixtures(matches):
     existing = {r.get("match_url"): r for r in response.json()
                 if isinstance(r, dict) and r.get("match_url")}
     rows = []
-    skipped_manual = 0
     for match in matches:
         match_url = (match.get("match_url") or "").strip()
         if not match_url:
             continue
         old = existing.get(match_url, {})
-        locked = old.get("manual_override_fields") or []
-        # Legacy global overrides remain protected until individually adjusted.
-        if old.get("manual_override") and not locked:
-            locked = list(fields)
-        locked = set(locked)
-        skipped_manual += bool(locked)
-        # PostgREST bulk upserts require every object in the JSON array to
-        # contain the same keys. Keep a uniform row shape and copy the archived
-        # value for locked fields instead of omitting those keys.
+
+        # An explicit empty list means that every field is automatic.
+        # Only fall back to the legacy global flag when the new field is NULL
+        # (for example, a row that predates the per-column migration).
+        stored_locks = old.get("manual_override_fields")
+        if stored_locks is None:
+            locked = set(fields) if old.get("manual_override") else set()
+        else:
+            locked = set(stored_locks) & set(fields)
+
+        # Always send the same set of keys for every row in a PostgREST batch.
+        # Locked values come from the archive; unlocked values come from iLeague.
         row = {
             "match_url": match_url,
-            "raw": match.get("raw", ""),
-            "opponent": match.get("opponent", ""),
+            "raw": "",
+            "opponent": "",
             "source": "ileague",
             "manual_override_fields": sorted(locked),
             "manual_override": bool(locked),
         }
         for field in fields:
             if field in locked:
-                row[field] = old.get(field)
+                row[field] = old.get(field, match.get(field, "Terjadwal" if field == "status" else ""))
             else:
-                row[field] = match.get(
-                    field, "Terjadwal" if field == "status" else ""
-                )
+                row[field] = match.get(field, "Terjadwal" if field == "status" else "")
+
+        home = row.get("home") or ""
+        away = row.get("away") or ""
+        row["raw"] = f"{home} vs {away}".strip()
+        row["opponent"] = away if "PERSIBO" in home.upper() else home
         rows.append(row)
     if not rows:
         return 0
