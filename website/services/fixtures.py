@@ -432,7 +432,7 @@ def _load_saved_fixtures():
     for row in record_rows:
         item = {k: row.get(k) for k in (
             "raw", "date", "date_iso", "time", "home", "away", "opponent",
-            "venue", "score", "status", "match_url", "matchweek", "manual_override", "phase"
+            "venue", "score", "status", "match_url", "matchweek", "manual_override", "manual_override_fields", "phase"
         )}
         item["cells"] = []
         matches.append(item)
@@ -450,67 +450,51 @@ def _load_saved_fixtures():
 
 
 def _save_fixtures(matches):
-    """Upsert observed fixtures. Missing source rows are deliberately never deleted."""
+    """Upsert source fixtures while preserving only individually locked columns."""
     config = _supabase_config()
     if not config or not matches:
         return 0
     url, key, table = config
-    # Respect rows explicitly edited by an administrator. They remain archived
-    # and are not overwritten by a later iLeague import.
-    protected = set()
-    protected_response = requests.get(
-        f"{url}/rest/v1/{table}",
-        headers=_supabase_headers(key),
-        params={"select": "match_url,phase,manual_override", "limit": "2000"},
+    fields = ("date", "date_iso", "time", "home", "away", "venue", "score",
+              "status", "matchweek", "phase")
+    response = requests.get(
+        f"{url}/rest/v1/{table}", headers=_supabase_headers(key),
+        params={"select": "match_url," + ",".join(fields) +
+                ",manual_override,manual_override_fields", "limit": "2000"},
         timeout=12,
     )
-    _check_supabase_response(protected_response, "membaca override manual")
-    existing_phases = {
-        row.get("match_url"): (row.get("phase") or "")
-        for row in protected_response.json()
-        if isinstance(row, dict) and row.get("match_url")
-    }
-    protected = {
-        row.get("match_url") for row in protected_response.json()
-        if isinstance(row, dict) and row.get("match_url") and row.get("manual_override")
-    }
+    _check_supabase_response(response, "membaca override per kolom")
+    existing = {r.get("match_url"): r for r in response.json()
+                if isinstance(r, dict) and r.get("match_url")}
     rows = []
     skipped_manual = 0
     for match in matches:
         match_url = (match.get("match_url") or "").strip()
         if not match_url:
             continue
-        if match_url in protected:
-            skipped_manual += 1
-            continue
-        rows.append({
-            "match_url": match_url,
-            "raw": match.get("raw", ""),
-            "date": match.get("date", ""),
-            "date_iso": match.get("date_iso", ""),
-            "time": match.get("time", ""),
-            "home": match.get("home", ""),
-            "away": match.get("away", ""),
-            "opponent": match.get("opponent", ""),
-            "venue": match.get("venue", ""),
-            "score": match.get("score", ""),
-            "status": match.get("status", "Terjadwal"),
-            "matchweek": match.get("matchweek"),
-            # Keep admin-assigned phase when the iLeague sync updates the match.
-            "phase": existing_phases.get(match_url, ""),
-            "source": "ileague",
-            "manual_override": False,
-        })
+        old = existing.get(match_url, {})
+        locked = old.get("manual_override_fields") or []
+        # Legacy global overrides remain protected until individually adjusted.
+        if old.get("manual_override") and not locked:
+            locked = list(fields)
+        locked = set(locked)
+        skipped_manual += bool(locked)
+        row = {"match_url": match_url, "raw": match.get("raw", ""),
+               "opponent": match.get("opponent", ""), "source": "ileague",
+               "manual_override_fields": sorted(locked),
+               "manual_override": bool(locked)}
+        for field in fields:
+            if field not in locked:
+                row[field] = match.get(field, "Terjadwal" if field == "status" else "")
+        rows.append(row)
     if not rows:
         return 0
-    response = requests.post(
+    saved = requests.post(
         f"{url}/rest/v1/{table}",
         headers=_supabase_headers(key, "resolution=merge-duplicates,return=minimal"),
-        params={"on_conflict": "match_url"},
-        json=rows,
-        timeout=15,
+        params={"on_conflict": "match_url"}, json=rows, timeout=15,
     )
-    _check_supabase_response(response, "menyimpan arsip pertandingan")
+    _check_supabase_response(saved, "menyimpan arsip pertandingan")
     return len(rows)
 
 
@@ -520,13 +504,19 @@ def _upsert_admin_fixture(match_url, values):
     if not config:
         raise RuntimeError("Konfigurasi Supabase belum tersedia.")
     url, key, table = config
-    row = {
-        "match_url": match_url,
-        "raw": f"{values.get('home', '')} vs {values.get('away', '')}".strip(),
-        "source": "admin",
-        "manual_override": True,
-    }
-    row.update(values)
+    # Lock only columns explicitly selected by the administrator.
+    editable = {"date", "date_iso", "time", "home", "away", "venue",
+                "score", "status", "matchweek", "phase"}
+    requested_locks = values.get("manual_override_fields")
+    row = {"match_url": match_url, "source": "admin"}
+    row.update({k: v for k, v in values.items() if k in editable})
+    if requested_locks is None:
+        requested_locks = [k for k in values if k in editable]
+    requested_locks = sorted(set(requested_locks) & editable)
+    row["manual_override_fields"] = requested_locks
+    row["manual_override"] = bool(requested_locks)
+    if "home" in row or "away" in row:
+        row["raw"] = f"{row.get('home', '')} vs {row.get('away', '')}".strip()
     if row.get("home") and row.get("away"):
         row["opponent"] = row["away"] if "PERSIBO" in row["home"].upper() else row["home"]
     if row.get("date_iso"):

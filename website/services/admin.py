@@ -23,6 +23,7 @@ admin_bp = Blueprint("admin", __name__)
 logger = logging.getLogger(__name__)
 ADMIN_HOST = "admin.persibofansjogja.web.id"
 FIXTURE_FIELDS = {"date", "date_iso", "time", "home", "away", "venue", "score", "status", "matchweek", "phase"}
+FIXTURE_LOCK_FIELDS = FIXTURE_FIELDS
 
 
 def _is_admin_host():
@@ -161,11 +162,12 @@ def fixtures_admin_api():
         return jsonify(error="Status pertandingan tidak dikenal."), 400
     if "phase" in cleaned and cleaned["phase"] not in {"", "Fase Grup", "32 Besar", "16 Besar", "8 Besar", "Semifinal", "Final"}:
         return jsonify(error="Fase turnamen tidak dikenal."), 400
+    lock_fields = values.get("manual_override_fields")
+    if lock_fields is not None:
+        if not isinstance(lock_fields, list) or any(f not in FIXTURE_LOCK_FIELDS for f in lock_fields):
+            return jsonify(error="Daftar kolom override manual tidak valid."), 400
+        cleaned["manual_override_fields"] = lock_fields
     try:
-        # A phase-only edit must not freeze the rest of an iLeague-sourced fixture.
-        if request.method == "PATCH" and set(cleaned) == {"phase"}:
-            _set_fixture_phase(match_url, cleaned["phase"])
-            return jsonify(ok=True, message="Fase turnamen berhasil diperbarui.")
         _upsert_admin_fixture(match_url, cleaned)
         return jsonify(ok=True, message="Data pertandingan berhasil disimpan sebagai arsip manual.")
     except Exception as exc:
