@@ -13,7 +13,9 @@
     button{border:0;border-radius:8px;padding:11px 15px;background:#173f70;color:white;font:inherit;font-weight:650;cursor:pointer}button.secondary{background:#e9eef3;color:#243444}button:disabled{opacity:.55;cursor:wait}
     .status{padding:12px;border-radius:8px;background:#eef2f6;margin-top:14px;white-space:pre-wrap;overflow-wrap:anywhere}.status.ok{background:#e9f7ee;color:#176238}.status.err{background:#fff0ef;color:#982d26}
     .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}label{display:block;font-weight:650;font-size:13px;margin:10px 0 5px}input,select{width:100%;padding:10px 11px;border:1px solid #cbd3dc;border-radius:8px;font:inherit;background:#fff}
-    .form-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:10px;border-bottom:1px solid #e7ebef;vertical-align:top}td{max-width:260px;overflow-wrap:anywhere}.row-btn{padding:7px 10px;font-size:12px}.pill{display:inline-block;padding:3px 8px;border-radius:20px;background:#edf2f7;font-size:11px}.hint{font-size:12px}.topline{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+    .form-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+    .lock-option{display:flex;align-items:center;gap:6px;margin:3px 0 8px;font-size:12px;font-weight:500;color:#526273}
+    .lock-option input{width:auto;margin:0}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:10px;border-bottom:1px solid #e7ebef;vertical-align:top}td{max-width:260px;overflow-wrap:anywhere}.row-btn{padding:7px 10px;font-size:12px}.pill{display:inline-block;padding:3px 8px;border-radius:20px;background:#edf2f7;font-size:11px}.hint{font-size:12px}.topline{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
     @media(max-width:680px){.grid{grid-template-columns:1fr}.panel{padding:16px}h1{font-size:21px}}
   </style>
 </head>
@@ -31,7 +33,7 @@
 
   <section class="panel">
     <h2 id="form-title">Tambah Pertandingan Manual</h2>
-    <p class="muted hint">Isi data pertandingan atau pilih tombol Edit pada tabel. Data manual ditandai sebagai override agar tidak tertimpa sinkronisasi iLeague berikutnya.</p>
+    <p class="muted hint">Setiap kolom memiliki opsi kunci manual sendiri. Hanya kolom yang dicentang akan dipertahankan saat sinkronisasi iLeague; kolom lain tetap mengikuti pembaruan sumber.</p>
     <form id="fixture-form">
       <input type="hidden" id="match_url">
       <div class="grid">
@@ -50,8 +52,8 @@
   </section>
 
   <section class="panel">
-    <div class="toolbar"><div><h2>Arsip Tersimpan</h2><p class="muted hint">Edit akan membuat override manual. Tidak tersedia tombol hapus agar arsip tidak terhapus tanpa sengaja.</p></div><strong id="count">0 pertandingan</strong></div>
-    <div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Pertandingan</th><th>Skor</th><th>Status</th><th>Fase</th><th>Sumber</th><th>Aksi</th></tr></thead><tbody id="rows"><tr><td colspan="7" class="muted">Memuat arsip…</td></tr></tbody></table></div>
+    <div class="toolbar"><div><h2>Arsip Tersimpan</h2><p class="muted hint">Kunci manual diterapkan per kolom, bukan untuk seluruh pertandingan. Tidak tersedia tombol hapus agar arsip tidak terhapus tanpa sengaja.</p></div><strong id="count">0 pertandingan</strong></div>
+    <div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Pertandingan</th><th>Skor</th><th>Status</th><th>Fase</th><th>Override</th><th>Aksi</th></tr></thead><tbody id="rows"><tr><td colspan="7" class="muted">Memuat arsip…</td></tr></tbody></table></div>
   </section>
 </main>
 <script>
@@ -60,7 +62,19 @@
   const csrf = document.querySelector('meta[name="csrf-token"]').content;
   let fixtures = [];
   let editingOriginal = null;
-  const fields = ['home','away','date_iso','time','venue','score','matchweek','phase'];
+  const fields = ['home','away','date_iso','time','venue','score','matchweek','phase','status'];
+  fields.forEach(field=>{
+    const control=$(field==='status'?'status-field':field);
+    if(!control) return;
+    const wrap=document.createElement('label');
+    wrap.className='lock-option';
+    const check=document.createElement('input');
+    check.type='checkbox'; check.id=`lock-${field}`;
+    const text=document.createElement('span');
+    text.textContent='Kunci kolom ini dari sinkronisasi otomatis';
+    wrap.append(check,text);
+    control.insertAdjacentElement('afterend',wrap);
+  });
   function say(message, type=''){ $('status').className='status '+type; $('status').textContent=message; }
   // Timestamp tetap disimpan dalam ISO 8601 di backend; hanya format tampilannya
   // yang diubah ke dd-mm-yyyy HH:mm:ss zona waktu Asia/Jakarta (WIB).
@@ -96,7 +110,7 @@
       const tr=document.createElement('tr');
       const date=item.date || item.date_iso || '—';
       const match=`${item.home || '—'} vs ${item.away || '—'}`;
-      tr.innerHTML=`<td>${esc(date)}${item.time?`<br>${esc(item.time)} WIB`:''}</td><td><strong>${esc(match)}</strong>${item.venue?`<br><span class="muted">${esc(item.venue)}</span>`:''}</td><td>${esc(item.score || 'VS')}</td><td>${esc(item.status || '—')}</td><td>${item.phase?`<span class="pill">${esc(item.phase)}</span>`:'—'}</td><td><span class="pill">${item.manual_override?'Manual admin':'iLeague'}</span></td><td><button class="row-btn secondary" type="button">Edit</button></td>`;
+      tr.innerHTML=`<td>${esc(date)}${item.time?`<br>${esc(item.time)} WIB`:''}</td><td><strong>${esc(match)}</strong>${item.venue?`<br><span class="muted">${esc(item.venue)}</span>`:''}</td><td>${esc(item.score || 'VS')}</td><td>${esc(item.status || '—')}</td><td>${item.phase?`<span class="pill">${esc(item.phase)}</span>`:'—'}</td><td><span class="pill">${Array.isArray(item.manual_override_fields)&&item.manual_override_fields.length?`${item.manual_override_fields.length} kolom dikunci`:item.manual_override?'Override lama':'Otomatis'}</span></td><td><button class="row-btn secondary" type="button">Edit</button></td>`;
       tr.querySelector('button').addEventListener('click',()=>edit(item)); body.append(tr);
     });
   }
@@ -111,23 +125,18 @@
   function edit(item){
     editingOriginal = {...item};
     $('form-title').textContent='Edit Pertandingan';$('match_url').value=item.match_url||'';
-    fields.forEach(field=>$(field).value=item[field]??'');$('status-field').value=item.status||'Terjadwal';
+    fields.forEach(field=>$(field==='status'?'status-field':field).value=item[field]??'');$('status-field').value=item.status||'Terjadwal';
+    const oldLocks=Array.isArray(item.manual_override_fields)?item.manual_override_fields:[];
+    fields.forEach(field=>{ $(`lock-${field}`).checked=oldLocks.length?oldLocks.includes(field):Boolean(item.manual_override); });
     $('save').textContent='Simpan Perubahan';$('cancel').hidden=false;window.scrollTo({top:0,behavior:'smooth'});
   }
-  function reset(){ editingOriginal=null;$('fixture-form').reset();$('match_url').value='';$('form-title').textContent='Tambah Pertandingan Manual';$('save').textContent='Simpan Pertandingan';$('cancel').hidden=true; }
+  function reset(){ editingOriginal=null;$('fixture-form').reset();fields.forEach(field=>{ $(`lock-${field}`).checked=false; });$('match_url').value='';$('form-title').textContent='Tambah Pertandingan Manual';$('save').textContent='Simpan Pertandingan';$('cancel').hidden=true; }
   $('fixture-form').addEventListener('submit',async event=>{
     event.preventDefault();
-    const data={};fields.forEach(field=>data[field]=$(field).value);data.status=$('status-field').value;
+    const data={};fields.forEach(field=>data[field]=$(field==='status'?'status-field':field).value);
     if(data.matchweek==='') delete data.matchweek;
+    data.manual_override_fields=fields.filter(field=>$(`lock-${field}`).checked);
     const key=$('match_url').value; const method=key?'PATCH':'POST';
-    // If only the phase changed, update that column alone so iLeague can keep
-    // refreshing the match's date, status, score, and other source fields.
-    if(key && editingOriginal && data.phase !== (editingOriginal.phase || '') &&
-       fields.filter(field=>field!=='phase').every(field =>
-         String(data[field] ?? '') === String(editingOriginal[field] ?? '')) &&
-       data.status === (editingOriginal.status || 'Terjadwal')) {
-      Object.keys(data).forEach(field=>{if(field!=='phase') delete data[field];});
-    }
     try{say('Menyimpan pertandingan…');await api('/fixtures-admin/api',method,{match_url:key,data});say('Pertandingan berhasil disimpan sebagai arsip.','ok');reset();await load();}
     catch(error){say(error.message,'err');}
   });
