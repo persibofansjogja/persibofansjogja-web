@@ -1,5 +1,7 @@
 """Public-facing pages and read-only endpoints."""
-from flask import Blueprint, Response, abort, jsonify, make_response, render_template, request
+from flask import Blueprint, Response, abort, jsonify, make_response, render_template, request, send_from_directory
+from pathlib import Path
+from urllib.parse import urlparse
 from ..services.news import get_persibo_news
 from math import ceil
 from ..services.fixtures import _get_persibo_fixtures
@@ -176,6 +178,78 @@ def sitemap():
 </urlset>
 """
     return Response(body, mimetype="application/xml")
+
+
+
+
+def _same_origin_request():
+    origin = (request.headers.get("Origin") or "").rstrip("/")
+    if not origin:
+        return True
+    parsed = urlparse(origin)
+    secure_origin = parsed.scheme == "https" or (
+        parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1")
+    )
+    return secure_origin and parsed.netloc.lower() == request.host.lower()
+
+
+@public_bp.get("/service-worker.js")
+def service_worker():
+    response = make_response(send_from_directory(
+        Path(__file__).resolve().parents[1] / "static", "service-worker.js",
+        mimetype="application/javascript"
+    ))
+    response.headers["Service-Worker-Allowed"] = "/"
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
+@public_bp.get("/api/push/vapid-public-key")
+def push_vapid_public_key():
+    from ..services.push_notifications import get_public_vapid_key
+    key = get_public_vapid_key()
+    if not key:
+        return jsonify({"error": "Notifikasi belum dikonfigurasi."}), 503
+    return jsonify({"publicKey": key})
+
+
+@public_bp.post("/api/push/subscribe")
+def push_subscribe():
+    if not _same_origin_request():
+        abort(403)
+    from ..services.push_notifications import save_subscription
+    payload = request.get_json(silent=True) or {}
+    try:
+        save_subscription(payload.get("subscription"), payload.get("preferences"))
+        return jsonify({"ok": True})
+    except (ValueError, RuntimeError) as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@public_bp.post("/api/push/unsubscribe")
+def push_unsubscribe():
+    if not _same_origin_request():
+        abort(403)
+    from ..services.push_notifications import remove_subscription
+    payload = request.get_json(silent=True) or {}
+    try:
+        remove_subscription(payload.get("endpoint"))
+        return jsonify({"ok": True})
+    except (ValueError, RuntimeError) as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@public_bp.post("/api/push/preferences")
+def push_preferences():
+    if not _same_origin_request():
+        abort(403)
+    from ..services.push_notifications import update_preferences
+    payload = request.get_json(silent=True) or {}
+    try:
+        update_preferences(payload.get("endpoint"), payload.get("preferences"))
+        return jsonify({"ok": True})
+    except (ValueError, RuntimeError) as exc:
+        return jsonify({"error": str(exc)}), 400
 
 
 @public_bp.get("/health")
