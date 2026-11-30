@@ -450,7 +450,7 @@ def _load_saved_fixtures():
 
 
 def _save_fixtures(matches):
-    """Upsert source fixtures while preserving only individually locked columns."""
+    """Upsert source fixtures individually to avoid PostgREST batch shape errors."""
     config = _supabase_config()
     if not config or not matches:
         return 0
@@ -466,24 +466,22 @@ def _save_fixtures(matches):
     _check_supabase_response(response, "membaca override per kolom")
     existing = {r.get("match_url"): r for r in response.json()
                 if isinstance(r, dict) and r.get("match_url")}
-    rows = []
+
+    saved_count = 0
     for match in matches:
         match_url = (match.get("match_url") or "").strip()
         if not match_url:
             continue
         old = existing.get(match_url, {})
 
-        # An explicit empty list means that every field is automatic.
-        # Only fall back to the legacy global flag when the new field is NULL
-        # (for example, a row that predates the per-column migration).
+        # An explicit [] means automatic for every field. Use the legacy flag
+        # only for records where the new per-column field is absent/null.
         stored_locks = old.get("manual_override_fields")
         if stored_locks is None:
             locked = set(fields) if old.get("manual_override") else set()
         else:
             locked = set(stored_locks) & set(fields)
 
-        # Always send the same set of keys for every row in a PostgREST batch.
-        # Locked values come from the archive; unlocked values come from iLeague.
         row = {
             "match_url": match_url,
             "raw": "",
@@ -494,24 +492,37 @@ def _save_fixtures(matches):
         }
         for field in fields:
             if field in locked:
-                row[field] = old.get(field, match.get(field, "Terjadwal" if field == "status" else ""))
+                row[field] = old.get(
+                    field, match.get(field, "Terjadwal" if field == "status" else "")
+                )
             else:
-                row[field] = match.get(field, "Terjadwal" if field == "status" else "")
+                row[field] = match.get(
+                    field, "Terjadwal" if field == "status" else ""
+                )
 
         home = row.get("home") or ""
         away = row.get("away") or ""
         row["raw"] = f"{home} vs {away}".strip()
         row["opponent"] = away if "PERSIBO" in home.upper() else home
-        rows.append(row)
-    if not rows:
-        return 0
-    saved = requests.post(
-        f"{url}/rest/v1/{table}",
-        headers=_supabase_headers(key, "resolution=merge-duplicates,return=minimal"),
-        params={"on_conflict": "match_url"}, json=rows, timeout=15,
-    )
-    _check_supabase_response(saved, "menyimpan arsip pertandingan")
-    return len(rows)
+
+        # Send exactly one record per HTTP request. This avoids PostgREST's
+        # bulk JSON requirement that every object in an array has identical
+        # keys, and lets the error identify the specific fixture URL.
+        saved = requests.post(
+            f"{url}/rest/v1/{table}",
+            headers=_supabase_headers(key, "resolution=merge-duplicates,return=minimal"),
+            params={"on_conflict": "match_url"},
+            json=[row],
+            timeout=15,
+        )
+        try:
+            _check_supabase_response(saved, f"menyimpan arsip pertandingan {match_url}")
+        except Exception as exc:
+            raise RuntimeError(
+                f"{exc}; pertandingan={match_url}; kolom={','.join(sorted(row.keys()))}"
+            ) from exc
+        saved_count += 1
+    return saved_count
 
 
 def _upsert_admin_fixture(match_url, values):
