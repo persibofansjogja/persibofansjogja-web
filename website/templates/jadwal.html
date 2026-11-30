@@ -20,6 +20,7 @@
 {% endblock %}
 {% block head_scripts %}
   <script src="{{ url_for('static', filename='js/fixtures.js') }}?v=20261127-seo-ssr" defer></script>
+  <script src="{{ url_for('static', filename='js/push-notifications.js') }}?v=20261130" defer></script>
 {% endblock %}
 {% block content %}
 <main class="fixtures-page">
@@ -31,6 +32,22 @@
   </div></section>
   <section class="fixtures-content container">
     <div class="fixtures-heading"><div><p class="kicker">PERJALANAN MUSIM INI</p><h2>PERTANDINGAN <span>PERSIBO</span></h2></div><button id="refresh-fixtures" class="news-refresh" type="button">↻ MUAT ULANG</button></div>
+    <section class="push-panel" aria-labelledby="push-title">
+      <div class="push-panel-copy">
+        <p class="kicker">JANGAN LEWATKAN LAGA</p>
+        <h3 id="push-title">NOTIFIKASI <span>PERSIBO</span></h3>
+        <p>Aktifkan pengingat H-1, satu jam sebelum kick-off, saat pertandingan dimulai, hasil akhir, dan perubahan jadwal.</p>
+      </div>
+      <div class="push-panel-controls">
+        <label><input type="checkbox" data-push-pref="1day" checked> H-1</label>
+        <label><input type="checkbox" data-push-pref="1hour" checked> 1 jam sebelumnya</label>
+        <label><input type="checkbox" data-push-pref="kickoff" checked> Kick-off</label>
+        <label><input type="checkbox" data-push-pref="final" checked> Skor akhir</label>
+        <label><input type="checkbox" data-push-pref="change" checked> Perubahan jadwal</label>
+      </div>
+      <button id="push-subscribe" class="push-subscribe" type="button">AKTIFKAN NOTIFIKASI</button>
+      <p id="push-status" class="push-status" role="status" aria-live="polite">Notifikasi bersifat opsional dan dapat dinonaktifkan kapan saja.</p>
+    </section>
     <div class="fixture-filters" role="group" aria-label="Filter pertandingan">
       <button class="fixture-filter active" data-filter="all">SEMUA</button><button class="fixture-filter" data-filter="Selesai">HASIL</button><button class="fixture-filter" data-filter="Terjadwal">JADWAL</button>
     </div>
