@@ -21,6 +21,8 @@ create table if not exists public.fixtures (
 );
 
 alter table public.fixtures add column if not exists manual_override boolean not null default false;
+-- Per-column manual locks. Empty array means every source field stays automatic.
+alter table public.fixtures add column if not exists manual_override_fields jsonb not null default '[]'::jsonb;
 -- Optional tournament phase assigned manually by an administrator.
 alter table public.fixtures add column if not exists phase text not null default '';
 
