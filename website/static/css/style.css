@@ -240,3 +240,22 @@ button,
   .fixture-result-label{font-size:7px}
   .fixture-card .fixture-details{gap:10px 16px;font-size:10px}
 }
+
+
+/* Web Push preferences */
+.push-panel {
+  margin: 28px 0 30px;
+  padding: 22px;
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(28,42,34,.96), rgba(18,20,19,.98));
+}
+.push-panel-copy h3 { margin: 4px 0 8px; font-family: "Barlow Condensed", sans-serif; font-size: clamp(1.6rem, 4vw, 2.2rem); }
+.push-panel-copy h3 span { color: #b6e36b; }
+.push-panel-copy p:last-child, .push-status { color: #b9c0ba; font-size: .9rem; line-height: 1.6; }
+.push-panel-controls { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 16px 0; }
+.push-panel-controls label { display: inline-flex; align-items: center; gap: 7px; color: #e7ece7; font-size: .86rem; }
+.push-panel-controls input { accent-color: #b6e36b; width: 16px; height: 16px; }
+.push-subscribe { border: 0; border-radius: 8px; padding: 12px 18px; background: #b6e36b; color: #172016; font-weight: 800; cursor: pointer; }
+.push-subscribe:disabled { opacity: .55; cursor: wait; }
+.push-status { margin: 10px 0 0; }
