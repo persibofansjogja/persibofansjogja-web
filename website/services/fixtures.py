@@ -473,10 +473,14 @@ def _save_fixtures(matches):
         if not match_url:
             continue
         old = existing.get(match_url, {})
-        locked = old.get("manual_override_fields") or []
-        # Legacy global overrides remain protected until individually adjusted.
-        if old.get("manual_override") and not locked:
-            locked = list(fields)
+        stored_locks = old.get("manual_override_fields")
+        if isinstance(stored_locks, list):
+            # An explicitly empty list means the administrator unlocked every
+            # field; do not reinterpret it as a legacy global override.
+            locked = stored_locks
+        else:
+            # Compatibility for rows created before the per-column field existed.
+            locked = list(fields) if old.get("manual_override") else []
         locked = set(locked)
         skipped_manual += bool(locked)
         row = {"match_url": match_url, "raw": match.get("raw", ""),
