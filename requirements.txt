@@ -3,3 +3,4 @@ feedparser
 requests
 beautifulsoup4
 gunicorn
+pywebpush>=2.0.3,<3.0
