@@ -7,7 +7,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from threading import Lock
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit, unquote
 
 import requests
 from bs4 import BeautifulSoup
@@ -413,6 +413,20 @@ def _check_supabase_response(response, operation):
     raise RuntimeError("; ".join(parts))
 
 
+def _fixture_identity(value):
+    """Canonical identity for an iLeague fixture URL despite query/trailing-slash variants."""
+    value = (value or "").strip()
+    if not value:
+        return ""
+    parts = urlsplit(value)
+    if not parts.scheme or not parts.netloc:
+        return value.rstrip("/").casefold()
+    host = (parts.hostname or "").casefold()
+    port = f":{parts.port}" if parts.port else ""
+    path = unquote(parts.path or "").rstrip("/").casefold()
+    return f"{host}{port}{path}"
+
+
 def _load_saved_fixtures():
     """Read the permanent archive; return None when persistence is not configured."""
     config = _supabase_config()
@@ -450,7 +464,7 @@ def _load_saved_fixtures():
 
 
 def _save_fixtures(matches):
-    """Upsert source fixtures individually to avoid PostgREST batch shape errors."""
+    """Upsert iLeague fixtures, matching existing archive rows by canonical URL."""
     config = _supabase_config()
     if not config or not matches:
         return 0
@@ -459,23 +473,47 @@ def _save_fixtures(matches):
               "status", "matchweek", "phase")
     response = requests.get(
         f"{url}/rest/v1/{table}", headers=_supabase_headers(key),
-        params={"select": "match_url," + ",".join(fields) +
+        params={"select": "match_url,source,updated_at," + ",".join(fields) +
                 ",manual_override,manual_override_fields", "limit": "2000"},
         timeout=12,
     )
     _check_supabase_response(response, "membaca override per kolom")
-    existing = {r.get("match_url"): r for r in response.json()
-                if isinstance(r, dict) and r.get("match_url")}
+    existing_rows = [
+        r for r in response.json()
+        if isinstance(r, dict) and r.get("match_url")
+    ]
+    existing_by_identity = {}
+    for record in existing_rows:
+        identity = _fixture_identity(record.get("match_url"))
+        if not identity:
+            continue
+        current = existing_by_identity.get(identity)
+        # If earlier syncs created duplicate URL variants, prefer the admin row
+        # so the next upsert refreshes that visible record instead of leaving
+        # stale edited data behind.
+        priority = (
+            1 if record.get("source") == "admin" else 0,
+            1 if record.get("manual_override_fields") else 0,
+            str(record.get("updated_at") or ""),
+        )
+        current_priority = (
+            1 if current and current.get("source") == "admin" else 0,
+            1 if current and current.get("manual_override_fields") else 0,
+            str(current.get("updated_at") or "") if current else "",
+        )
+        if current is None or priority > current_priority:
+            existing_by_identity[identity] = record
 
     saved_count = 0
     for match in matches:
-        match_url = (match.get("match_url") or "").strip()
-        if not match_url:
+        source_url = (match.get("match_url") or "").strip()
+        if not source_url:
             continue
-        old = existing.get(match_url, {})
+        old = existing_by_identity.get(_fixture_identity(source_url), {})
+        # Preserve the existing unique key so URL variants update the same row
+        # rather than inserting a duplicate and leaving stale admin data visible.
+        archive_url = (old.get("match_url") or source_url).strip()
 
-        # An explicit [] means automatic for every field. Use the legacy flag
-        # only for records where the new per-column field is absent/null.
         stored_locks = old.get("manual_override_fields")
         if stored_locks is None:
             locked = set(fields) if old.get("manual_override") else set()
@@ -483,7 +521,7 @@ def _save_fixtures(matches):
             locked = set(stored_locks) & set(fields)
 
         row = {
-            "match_url": match_url,
+            "match_url": archive_url,
             "raw": "",
             "opponent": "",
             "source": "ileague",
@@ -505,9 +543,6 @@ def _save_fixtures(matches):
         row["raw"] = f"{home} vs {away}".strip()
         row["opponent"] = away if "PERSIBO" in home.upper() else home
 
-        # Send exactly one record per HTTP request. This avoids PostgREST's
-        # bulk JSON requirement that every object in an array has identical
-        # keys, and lets the error identify the specific fixture URL.
         saved = requests.post(
             f"{url}/rest/v1/{table}",
             headers=_supabase_headers(key, "resolution=merge-duplicates,return=minimal"),
@@ -516,10 +551,10 @@ def _save_fixtures(matches):
             timeout=15,
         )
         try:
-            _check_supabase_response(saved, f"menyimpan arsip pertandingan {match_url}")
+            _check_supabase_response(saved, f"menyimpan arsip pertandingan {archive_url}")
         except Exception as exc:
             raise RuntimeError(
-                f"{exc}; pertandingan={match_url}; kolom={','.join(sorted(row.keys()))}"
+                f"{exc}; pertandingan={archive_url}; kolom={','.join(sorted(row.keys()))}"
             ) from exc
         saved_count += 1
     return saved_count
