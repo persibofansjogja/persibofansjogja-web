@@ -110,7 +110,7 @@
       const tr=document.createElement('tr');
       const date=item.date || item.date_iso || '—';
       const match=`${item.home || '—'} vs ${item.away || '—'}`;
-      tr.innerHTML=`<td>${esc(date)}${item.time?`<br>${esc(item.time)} WIB`:''}</td><td><strong>${esc(match)}</strong>${item.venue?`<br><span class="muted">${esc(item.venue)}</span>`:''}</td><td>${esc(item.score || 'VS')}</td><td>${esc(item.status || '—')}</td><td>${item.phase?`<span class="pill">${esc(item.phase)}</span>`:'—'}</td><td><span class="pill">${Array.isArray(item.manual_override_fields)&&item.manual_override_fields.length?`${item.manual_override_fields.length} kolom dikunci`:item.manual_override?'Override lama':'Otomatis'}</span></td><td><button class="row-btn secondary" type="button">Edit</button></td>`;
+      tr.innerHTML=`<td>${esc(date)}${item.time?`<br>${esc(item.time)} WIB`:''}</td><td><strong>${esc(match)}</strong>${item.venue?`<br><span class="muted">${esc(item.venue)}</span>`:''}</td><td>${esc(item.score || 'VS')}</td><td>${esc(item.status || '—')}</td><td>${item.phase?`<span class="pill">${esc(item.phase)}</span>`:'—'}</td><td><span class="pill">${Array.isArray(item.manual_override_fields)?(item.manual_override_fields.length?`${item.manual_override_fields.length} kolom dikunci`:'Otomatis'):item.manual_override?'Override lama':'Otomatis'}</span></td><td><button class="row-btn secondary" type="button">Edit</button></td>`;
       tr.querySelector('button').addEventListener('click',()=>edit(item)); body.append(tr);
     });
   }
@@ -127,7 +127,7 @@
     $('form-title').textContent='Edit Pertandingan';$('match_url').value=item.match_url||'';
     fields.forEach(field=>$(field==='status'?'status-field':field).value=item[field]??'');$('status-field').value=item.status||'Terjadwal';
     const oldLocks=Array.isArray(item.manual_override_fields)?item.manual_override_fields:[];
-    fields.forEach(field=>{ $(`lock-${field}`).checked=oldLocks.length?oldLocks.includes(field):Boolean(item.manual_override); });
+    fields.forEach(field=>{ $(`lock-${field}`).checked=Array.isArray(item.manual_override_fields)?oldLocks.includes(field):Boolean(item.manual_override); });
     $('save').textContent='Simpan Perubahan';$('cancel').hidden=false;window.scrollTo({top:0,behavior:'smooth'});
   }
   function reset(){ editingOriginal=null;$('fixture-form').reset();fields.forEach(field=>{ $(`lock-${field}`).checked=false; });$('match_url').value='';$('form-title').textContent='Tambah Pertandingan Manual';$('save').textContent='Simpan Pertandingan';$('cancel').hidden=true; }
