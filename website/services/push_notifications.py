@@ -145,21 +145,32 @@ def _deliver(match, event_type, title, body, event_suffix):
     payload = {"title": title, "body": body, "url": "/jadwal",
                "tag": f"persibo-{event_type}-{abs(hash(event_key))}"}
     sent = 0
+    attempted = 0
+    failed = 0
+    error_samples = []
+    pref = {"1day": "pref_1day", "1hour": "pref_1hour", "kickoff": "pref_kickoff",
+            "final": "pref_final", "change": "pref_change"}[event_type]
     for row in _subscriptions():
-        pref = {"1day": "pref_1day", "1hour": "pref_1hour", "kickoff": "pref_kickoff",
-                "final": "pref_final", "change": "pref_change"}[event_type]
         if not row.get(pref, True):
             continue
+        attempted += 1
         ok, error = _send(row.get("subscription") or {}, payload)
         if ok:
             sent += 1
-        elif error == "expired":
-            _request("PATCH", SUBSCRIPTIONS_TABLE,
-                     params={"endpoint": f"eq.{row.get('endpoint')}"},
-                     json={"active": False}, prefer="return=minimal")
-    _record_log(event_key, match_url, event_type, "sent" if sent else "no_recipients",
-                f"{sent} perangkat menerima notifikasi")
-    return {"sent": sent}
+        else:
+            failed += 1
+            if error and len(error_samples) < 3:
+                error_samples.append(str(error)[:120])
+            if error == "expired":
+                _request("PATCH", SUBSCRIPTIONS_TABLE,
+                         params={"endpoint": f"eq.{row.get('endpoint')}"},
+                         json={"active": False}, prefer="return=minimal")
+    status = "sent" if sent else ("failed" if attempted else "no_recipients")
+    detail = f"attempted={attempted}; sent={sent}; failed={failed}"
+    if error_samples:
+        detail += "; errors=" + " | ".join(error_samples)
+    _record_log(event_key, match_url, event_type, status, detail)
+    return {"sent": sent, "attempted": attempted, "failed": failed, "status": status}
 
 
 def _kickoff(match):

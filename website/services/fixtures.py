@@ -537,6 +537,24 @@ def _upsert_admin_fixture(match_url, values):
             row["date"] = f"{days[dt.weekday()]}, {dt.day} {months[dt.month - 1]} {dt.year}"
         except ValueError:
             pass
+    # Capture the pre-edit schedule so an admin time/date change can notify
+    # subscribers immediately; after the upsert the old value is no longer in
+    # the archive and a later sync cannot reconstruct it.
+    previous = None
+    try:
+        previous_response = requests.get(
+            f"{url}/rest/v1/{table}", headers=_supabase_headers(key),
+            params={"select": "match_url,date_iso,time,home,away,status,score",
+                    "match_url": f"eq.{match_url}", "limit": "1"}, timeout=10,
+        )
+        _check_supabase_response(previous_response, "membaca jadwal sebelum edit admin")
+        previous_rows = previous_response.json()
+        previous = previous_rows[0] if isinstance(previous_rows, list) and previous_rows else None
+    except Exception:
+        # Saving the admin's edit remains possible even if the optional
+        # pre-edit lookup is unavailable.
+        previous = None
+
     response = requests.post(
         f"{url}/rest/v1/{table}",
         headers=_supabase_headers(key, "resolution=merge-duplicates,return=minimal"),
@@ -544,7 +562,32 @@ def _upsert_admin_fixture(match_url, values):
         json=[row],
         timeout=15,
     )
-    response.raise_for_status()
+    _check_supabase_response(response, "menyimpan perubahan jadwal admin")
+
+    if previous:
+        old_date = (previous.get("date_iso") or "").strip()
+        old_time = (previous.get("time") or "").strip()[:5]
+        new_date = (row.get("date_iso") or previous.get("date_iso") or "").strip()
+        new_time = (row.get("time") or previous.get("time") or "").strip()[:5]
+        if (old_date, old_time) != (new_date, new_time) and (old_date or old_time):
+            try:
+                from .push_notifications import _deliver
+                effective = dict(previous)
+                effective.update(row)
+                effective["date_iso"] = new_date
+                effective["time"] = new_time
+                _deliver(
+                    effective, "change", "JADWAL PERSIBO BERUBAH",
+                    f"{effective.get('home', '')} vs {effective.get('away', '')}: "
+                    f"jadwal terbaru {effective.get('date', new_date)} "
+                    f"{new_time or '(jam belum tersedia)'} WIB.",
+                    f"{old_date}:{old_time}->{new_date}:{new_time}",
+                )
+            except Exception:
+                # Do not roll back a successfully saved admin edit because a
+                # push provider is temporarily unavailable. The error remains
+                # observable through the notification delivery log where possible.
+                pass
 
 
 def _set_fixture_phase(match_url, phase):
@@ -597,8 +640,24 @@ def sync_persibo_fixtures():
             if protected_config:
                 try:
                     from .push_notifications import process_match_notifications
+                    # Notification decisions must use the effective archive after
+                    # upsert, not the raw iLeague response. This preserves admin
+                    # manual_override values (including date/time) as the source
+                    # of truth for reminders.
+                    effective_archive = _load_saved_fixtures()
+                    notification_matches = (
+                        effective_archive.get("matches", [])
+                        if isinstance(effective_archive, dict) else []
+                    )
+                    if not notification_matches:
+                        # Fail safe: retain source matches if the archive read is
+                        # unexpectedly empty, but expose the condition in result.
+                        notification_matches = result["matches"]
+                        result["notification_warning"] = (
+                            "Arsip efektif kosong; pemeriksaan notifikasi memakai data sumber."
+                        )
                     result["notifications"] = process_match_notifications(
-                        result["matches"], previous_by_url=previous_by_url
+                        notification_matches, previous_by_url=previous_by_url
                     )
                 except Exception as notification_error:
                     # Notification failure must not invalidate fixture synchronization.
