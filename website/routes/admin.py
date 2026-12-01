@@ -146,6 +146,19 @@ def fixtures_admin_api():
                 if len(value) > 500:
                     return jsonify(error=f"Kolom {field} terlalu panjang."), 400
             cleaned[field] = value
+
+    # Teruskan pilihan checkbox kunci kolom ke layanan penyimpanan.
+    # Nilai [] harus dipertahankan: artinya tidak ada kolom yang dikunci.
+    lock_fields = values.get("manual_override_fields")
+    if lock_fields is not None:
+        if (
+            not isinstance(lock_fields, list)
+            or any(not isinstance(field, str) or field not in FIXTURE_FIELDS
+                   for field in lock_fields)
+        ):
+            return jsonify(error="Daftar kolom override manual tidak valid."), 400
+        cleaned["manual_override_fields"] = lock_fields
+
     if request.method == "POST":
         for required in ("home", "away", "date_iso"):
             if not cleaned.get(required):
