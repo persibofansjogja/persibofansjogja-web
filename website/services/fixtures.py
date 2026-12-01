@@ -7,7 +7,8 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from threading import Lock
-from urllib.parse import urljoin, urlsplit, unquote
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urljoin, urlparse, unquote
 
 import requests
 from bs4 import BeautifulSoup
@@ -26,23 +27,53 @@ _FIXTURES_CACHE_LOCK = Lock()
 
 
 def _ileague_get(url):
-    response = requests.get(
-        url, timeout=(5, 12),
-        headers={
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
-            "Referer": "https://ileague.id/home/index/LIGA_NUSANTARA_2026-27",
-        }
-    )
-    response.raise_for_status()
-    return response
+    """Fetch an iLeague page with bounded retries and explicit HTTP validation.
+
+    Vercel functions are short-lived, so retries are deliberately small.  Do not
+    silently convert a blocked/failed page into an empty fixture list.
+    """
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/131.0 Safari/537.36"
+        ),
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Referer": "https://ileague.id/home/index/LIGA_NUSANTARA_2026-27",
+    }
+    last_error = None
+    for attempt in range(3):
+        try:
+            response = requests.get(url, timeout=(7, 18), headers=headers)
+            response.raise_for_status()
+            content_type = (response.headers.get("Content-Type") or "").lower()
+            if "html" not in content_type and response.text.lstrip()[:100].lower().find("<") < 0:
+                raise RuntimeError(
+                    f"Respons iLeague bukan HTML (Content-Type={content_type or 'tidak diketahui'})."
+                )
+            body_lower = response.text[:12000].lower()
+            if any(marker in body_lower for marker in (
+                "just a moment...", "attention required!", "cf-chl-", "cloudflare ray id"
+            )):
+                raise RuntimeError("Halaman iLeague tertahan oleh proteksi anti-bot/CDN.")
+            return response
+        except (requests.RequestException, RuntimeError) as exc:
+            last_error = exc
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            # Retry transient failures and rate limits, not ordinary 4xx pages.
+            if status is not None and status not in (408, 425, 429) and status < 500:
+                break
+            if attempt < 2:
+                time.sleep(0.6 * (attempt + 1))
+    raise RuntimeError(f"Gagal mengambil halaman iLeague: {str(last_error)[:300]}") from last_error
 
 def _fixture_date_from_url(url):
-    match = re.search(r"/(20\d{2}-\d{2}-\d{2})/", url or "")
-    if not match:
+    """Extract a calendar date from any path segment, not only a fixed URL shape."""
+    segments = [unquote(part) for part in urlparse(url or "").path.split("/") if part]
+    raw = next((part for part in segments if re.fullmatch(r"20\d{2}-\d{2}-\d{2}", part)), "")
+    if not raw:
         return "", ""
-    raw = match.group(1)
     try:
         dt = datetime.strptime(raw, "%Y-%m-%d")
         days = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
@@ -54,52 +85,95 @@ def _fixture_date_from_url(url):
         return raw, raw
 
 def _fixture_teams_from_url(url):
-    # Bentuk tautan iLeague: .../tanggal/HOME_TEAM/AWAY_TEAM
-    parts = (url or "").split("/")
+    """Parse team slugs relative to the result/detail path.
+
+    Expected iLeague shape: /result/detail/<competition>/<date>/<home>/<away>.
+    Parsing URL path segments avoids scheme/host and trailing-slash offsets.
+    """
+    parts = [unquote(part) for part in urlparse(url or "").path.split("/") if part]
     try:
         idx = parts.index("detail")
-        home_slug, away_slug = parts[idx + 3], parts[idx + 4]
-        home = home_slug.replace("_", " ")
-        away = away_slug.replace("_", " ")
+        tail = parts[idx + 1:]
+        date_index = next(i for i, part in enumerate(tail)
+                          if re.fullmatch(r"20\d{2}-\d{2}-\d{2}", part))
+        home_slug, away_slug = tail[date_index + 1:date_index + 3]
+        home = re.sub(r"[_-]+", " ", home_slug).strip()
+        away = re.sub(r"[_-]+", " ", away_slug).strip()
         return home, away
-    except (ValueError, IndexError):
+    except (ValueError, IndexError, StopIteration):
         return "", ""
 
 def _fetch_persibo_fixtures():
-    """Ambil seluruh jadwal Persibo dari semua pekan Liga Nusantara."""
+    """Fetch all expected matchweeks concurrently and report incomplete reads."""
     base = "https://ileague.id/fixtures/index/LIGA_NUSANTARA_2026-27"
+    expected_weeks = tuple(range(1, 15))
     result = {
         "matches": [], "source": base,
         "updated": datetime.now(JAKARTA_TZ).strftime("%d-%m-%Y %H:%M:%S WIB"),
-        "error": None
+        "error": None, "pages_checked": 0, "pages_failed": [],
+        "pages_with_fixture_links": 0,
     }
+
+    def fetch_week(week):
+        page_url = f"{base}/{week}/0"
+        try:
+            response = _ileague_get(page_url)
+            return week, response, BeautifulSoup(response.text, "html.parser"), None
+        except Exception as exc:
+            return week, None, None, str(exc)[:300]
+
+    def fetch_detail(href):
+        try:
+            response = _ileague_get(href)
+            soup = BeautifulSoup(response.text, "html.parser")
+            text = " ".join(soup.stripped_strings)
+            score, finished, kickoff, venue = "", False, "", ""
+            ft = re.search(r"\bFT\s*(\d{1,2})\s*:\s*(\d{1,2})\b", text, re.I)
+            if ft:
+                score = f"{ft.group(1)} - {ft.group(2)}"
+                finished = True
+            ko = re.search(
+                r"Kick\s*Off\s*[:：]?\s*(\d{1,2})\s*:\s*(\d{2})", text, re.I
+            ) or re.search(r"(\d{1,2})\s*:\s*(\d{2})\s*WIB", text, re.I)
+            if ko:
+                kickoff = f"{ko.group(1).zfill(2)}:{ko.group(2)}"
+            venue_match = re.search(r"\b(Stadion\s+[^,|]+)", text, re.I)
+            if venue_match:
+                venue = re.sub(r"\s+", " ", venue_match.group(1)).strip(" ,")
+            return href, {"score": score, "finished": finished,
+                          "kickoff": kickoff, "venue": venue}, None
+        except Exception as exc:
+            return href, {}, str(exc)[:200]
+
     try:
-        matches, seen = [], set()
+        matches_by_url = {}
+        page_results = []
+        # Bounded concurrency reduces Vercel execution time without flooding iLeague.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            page_results = list(pool.map(fetch_week, expected_weeks))
 
-        # Grup Persibo berisi 8 klub: format kandang-tandang menghasilkan 14 pekan.
-        # Jangan hanya membaca pekan aktif (sebelumnya hanya /3/0).
-        for week in range(1, 15):
-            page_url = f"{base}/{week}/0"
-            try:
-                response = _ileague_get(page_url)
-                soup = BeautifulSoup(response.text, "html.parser")
-            except Exception:
+        detail_jobs = []
+        context_by_url = {}
+        for week, response, soup, error in page_results:
+            if error:
+                result["pages_failed"].append({
+                    "week": week, "url": f"{base}/{week}/0", "error": error
+                })
                 continue
-
+            result["pages_checked"] += 1
+            week_link_count = 0
             for link in soup.select('a[href*="/result/detail/"]'):
                 href = urljoin(response.url, link.get("href", ""))
-                if "PERSIBO_BOJONEGORO" not in href.upper() or href in seen:
+                parsed = urlparse(href)
+                if parsed.netloc.lower() not in {"ileague.id", "www.ileague.id"}:
                     continue
-
+                if "PERSIBO_BOJONEGORO" not in href.upper() or href in matches_by_url:
+                    continue
                 home, away = _fixture_teams_from_url(href)
-                home = (home or "").strip()
-                away = (away or "").strip()
                 date_iso, date_label = _fixture_date_from_url(href)
-                if not home or not away:
+                if not home or not away or not date_iso:
                     continue
-                seen.add(href)
-
-                # Ambil konteks terdekat yang memuat kedua nama klub.
+                home, away = home.strip(), away.strip()
                 context_text = " ".join(link.stripped_strings)
                 best_length = None
                 for parent in link.parents:
@@ -109,121 +183,71 @@ def _fetch_persibo_fixtures():
                     upper = candidate.upper()
                     if home.upper() in upper and away.upper() in upper:
                         if best_length is None or len(candidate) < best_length:
-                            context_text = candidate
-                            best_length = len(candidate)
+                            context_text, best_length = candidate, len(candidate)
                     if best_length is not None and len(candidate) > best_length * 2:
                         break
-
-                # Jangan mengambil skor dari teks fixture umum karena satu blok
-                # HTML dapat memuat skor/angka pertandingan lain. Verifikasi hasil
-                # hanya dari halaman detail pertandingan yang bersangkutan.
-                score = ""
-                finished = False
-                kickoff = ""
-                venue = ""
-                detail_text = ""
-                try:
-                    detail_response = _ileague_get(href)
-                    detail_soup = BeautifulSoup(detail_response.text, "html.parser")
-                    detail_text = " ".join(detail_soup.stripped_strings)
-
-                    # Di halaman detail iLeague skor akhir ditampilkan setelah label FT,
-                    # misalnya: FT 2 : 1. Ini menghindari salah baca 2-2 dari halaman jadwal.
-                    detail_ft = re.search(
-                        r"\bFT\s*(\d{1,2})\s*:\s*(\d{1,2})\b",
-                        detail_text, re.I
-                    )
-                    if detail_ft:
-                        score = f"{detail_ft.group(1)} - {detail_ft.group(2)}"
-                        finished = True
-
-                    # Waktu kick-off di halaman detail ditampilkan sebagai
-                    # "Kick Off 15:30 WIB". Longgarkan spasi/line break HTML.
-                    kickoff_detail = re.search(
-                        r"Kick\s*Off\s*[:：]?\s*(\d{1,2})\s*:\s*(\d{2})",
-                        detail_text, re.I
-                    )
-                    if not kickoff_detail:
-                        kickoff_detail = re.search(
-                            r"(\d{1,2})\s*:\s*(\d{2})\s*WIB",
-                            detail_text, re.I
-                        )
-                    if kickoff_detail:
-                        kickoff = (
-                            f"{kickoff_detail.group(1).zfill(2)}:"
-                            f"{kickoff_detail.group(2)}"
-                        )
-
-                    # Stadion berada tepat di bawah tanggal pada halaman detail,
-                    # contohnya "Stadion Letjen H. Soedirman , Bojonegoro".
-                    venue_detail = re.search(
-                        r"\b(Stadion\s+[^,|]+)",
-                        detail_text, re.I
-                    )
-                    if venue_detail:
-                        venue = re.sub(
-                            r"\s+", " ", venue_detail.group(1)
-                        ).strip(" ,")
-                except Exception:
-                    # Jika halaman detail gagal diakses, jangan menebak skor.
-                    pass
-
-                # Waktu dari kartu fixture hanya dipakai bila detail tidak
-                # menyediakan Kick Off.
-                if not kickoff:
-                    time_match = re.search(
-                        r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)",
-                        context_text
-                    )
-                    if time_match:
-                        kickoff = (
-                            f"{time_match.group(1).zfill(2)}:"
-                            f"{time_match.group(2)}"
-                        )
-
-                # Gunakan venue hasil halaman detail. Tambahkan fallback hanya
-                # untuk pertandingan yang sudah terkonfirmasi sebelumnya.
-                if not venue and (home.upper(), away.upper(), date_iso) == (
-                    "PERSIBO BOJONEGORO", "GRESIK UNITED FC", "2026-11-22"
-                ):
-                    venue = "Stadion Letjen H. Soedirman"
-                if not venue and (home.upper(), away.upper(), date_iso) == (
-                    "PERSIBO BOJONEGORO", "PERSIPA", "2026-11-13"
-                ):
-                    venue = "Stadion Letjen H. Soedirman"
-
-                # Normalisasi aman: hilangkan awalan "Stadion" yang terduplikasi
-                # dan jangan tampilkan 00:00 sebagai jam kick-off jika sumber
-                # tidak menyediakan waktu pertandingan.
-                venue = re.sub(r"^(?:Stadion\\s+){2,}", "Stadion ", venue, flags=re.I)
-                venue = re.sub(r"\\s+", " ", venue).strip(" ,") if venue else ""
-                if kickoff == "00:00":
-                    kickoff = ""
-
-                matches.append({
-                    "raw": f"{home} vs {away}",
-                    "cells": [],
-                    "date": date_label,
-                    "date_iso": date_iso,
-                    "time": kickoff,
-                    "home": home,
-                    "away": away,
+                matches_by_url[href] = {
+                    "raw": f"{home} vs {away}", "cells": [],
+                    "date": date_label, "date_iso": date_iso, "time": "",
+                    "home": home, "away": away,
                     "opponent": away if "PERSIBO" in home.upper() else home,
-                    "venue": venue,
-                    "score": score,
-                    "status": "Selesai" if finished else "Terjadwal",
-                    "match_url": href,
-                    "matchweek": week
-                })
+                    "venue": "", "score": "", "status": "Terjadwal",
+                    "match_url": href, "matchweek": week,
+                }
+                context_by_url[href] = context_text
+                detail_jobs.append(href)
+                week_link_count += 1
+            if week_link_count:
+                result["pages_with_fixture_links"] += 1
 
+        # Detail pages are fetched concurrently as well; failed details are warnings,
+        # not a reason to discard otherwise valid fixture identities and dates.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            detail_results = list(pool.map(fetch_detail, detail_jobs))
+        for href, detail, error in detail_results:
+            match = matches_by_url[href]
+            match.update({
+                "score": detail.get("score", ""),
+                "status": "Selesai" if detail.get("finished") else "Terjadwal",
+                "time": detail.get("kickoff", ""),
+                "venue": detail.get("venue", ""),
+            })
+            if error:
+                result.setdefault("detail_warnings", []).append({
+                    "match_url": href, "error": error
+                })
+            if not match["time"]:
+                time_match = re.search(
+                    r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)",
+                    context_by_url[href]
+                )
+                if time_match:
+                    match["time"] = f"{time_match.group(1).zfill(2)}:{time_match.group(2)}"
+            match["venue"] = re.sub(
+                r"^(?:Stadion\s+){2,}", "Stadion ", match["venue"], flags=re.I
+            )
+            match["venue"] = re.sub(r"\s+", " ", match["venue"]).strip(" ,")
+            if match["time"] == "00:00":
+                match["time"] = ""
+
+        matches = list(matches_by_url.values())
         matches.sort(key=lambda m: (m.get("date_iso") or "9999-99-99", m.get("matchweek", 99)))
         result["matches"] = matches
-        result["pages_checked"] = 14
-        if not matches:
-            result["error"] = "Belum ditemukan tautan detail pertandingan Persibo pada 14 pekan jadwal iLeague."
+        result["pages_expected"] = len(expected_weeks)
+        if result["pages_failed"]:
+            failed_weeks = ", ".join(str(item["week"]) for item in result["pages_failed"])
+            result["error"] = (
+                f"Pembacaan sumber iLeague belum lengkap: pekan {failed_weeks} gagal diakses. "
+                "Arsip tidak diperbarui agar data lama tidak tertimpa hasil parsial."
+            )
+        elif not matches:
+            result["error"] = (
+                "14 halaman jadwal berhasil diakses, tetapi tidak ditemukan tautan detail "
+                "pertandingan Persibo. Periksa perubahan struktur HTML atau URL iLeague."
+            )
     except Exception as exc:
-        result["error"] = "Halaman jadwal iLeague belum dapat dimuat."
-        result["detail"] = str(exc)[:240]
+        result["error"] = "Pengambilan jadwal iLeague gagal."
+        result["detail"] = str(exc)[:400]
     return result
 
 
@@ -413,20 +437,6 @@ def _check_supabase_response(response, operation):
     raise RuntimeError("; ".join(parts))
 
 
-def _fixture_identity(value):
-    """Canonical identity for an iLeague fixture URL despite query/trailing-slash variants."""
-    value = (value or "").strip()
-    if not value:
-        return ""
-    parts = urlsplit(value)
-    if not parts.scheme or not parts.netloc:
-        return value.rstrip("/").casefold()
-    host = (parts.hostname or "").casefold()
-    port = f":{parts.port}" if parts.port else ""
-    path = unquote(parts.path or "").rstrip("/").casefold()
-    return f"{host}{port}{path}"
-
-
 def _load_saved_fixtures():
     """Read the permanent archive; return None when persistence is not configured."""
     config = _supabase_config()
@@ -464,7 +474,7 @@ def _load_saved_fixtures():
 
 
 def _save_fixtures(matches):
-    """Upsert iLeague fixtures, matching existing archive rows by canonical URL."""
+    """Upsert source fixtures individually to avoid PostgREST batch shape errors."""
     config = _supabase_config()
     if not config or not matches:
         return 0
@@ -473,47 +483,23 @@ def _save_fixtures(matches):
               "status", "matchweek", "phase")
     response = requests.get(
         f"{url}/rest/v1/{table}", headers=_supabase_headers(key),
-        params={"select": "match_url,source,updated_at," + ",".join(fields) +
+        params={"select": "match_url," + ",".join(fields) +
                 ",manual_override,manual_override_fields", "limit": "2000"},
         timeout=12,
     )
     _check_supabase_response(response, "membaca override per kolom")
-    existing_rows = [
-        r for r in response.json()
-        if isinstance(r, dict) and r.get("match_url")
-    ]
-    existing_by_identity = {}
-    for record in existing_rows:
-        identity = _fixture_identity(record.get("match_url"))
-        if not identity:
-            continue
-        current = existing_by_identity.get(identity)
-        # If earlier syncs created duplicate URL variants, prefer the admin row
-        # so the next upsert refreshes that visible record instead of leaving
-        # stale edited data behind.
-        priority = (
-            1 if record.get("source") == "admin" else 0,
-            1 if record.get("manual_override_fields") else 0,
-            str(record.get("updated_at") or ""),
-        )
-        current_priority = (
-            1 if current and current.get("source") == "admin" else 0,
-            1 if current and current.get("manual_override_fields") else 0,
-            str(current.get("updated_at") or "") if current else "",
-        )
-        if current is None or priority > current_priority:
-            existing_by_identity[identity] = record
+    existing = {r.get("match_url"): r for r in response.json()
+                if isinstance(r, dict) and r.get("match_url")}
 
     saved_count = 0
     for match in matches:
-        source_url = (match.get("match_url") or "").strip()
-        if not source_url:
+        match_url = (match.get("match_url") or "").strip()
+        if not match_url:
             continue
-        old = existing_by_identity.get(_fixture_identity(source_url), {})
-        # Preserve the existing unique key so URL variants update the same row
-        # rather than inserting a duplicate and leaving stale admin data visible.
-        archive_url = (old.get("match_url") or source_url).strip()
+        old = existing.get(match_url, {})
 
+        # An explicit [] means automatic for every field. Use the legacy flag
+        # only for records where the new per-column field is absent/null.
         stored_locks = old.get("manual_override_fields")
         if stored_locks is None:
             locked = set(fields) if old.get("manual_override") else set()
@@ -521,7 +507,7 @@ def _save_fixtures(matches):
             locked = set(stored_locks) & set(fields)
 
         row = {
-            "match_url": archive_url,
+            "match_url": match_url,
             "raw": "",
             "opponent": "",
             "source": "ileague",
@@ -543,6 +529,9 @@ def _save_fixtures(matches):
         row["raw"] = f"{home} vs {away}".strip()
         row["opponent"] = away if "PERSIBO" in home.upper() else home
 
+        # Send exactly one record per HTTP request. This avoids PostgREST's
+        # bulk JSON requirement that every object in an array has identical
+        # keys, and lets the error identify the specific fixture URL.
         saved = requests.post(
             f"{url}/rest/v1/{table}",
             headers=_supabase_headers(key, "resolution=merge-duplicates,return=minimal"),
@@ -551,10 +540,10 @@ def _save_fixtures(matches):
             timeout=15,
         )
         try:
-            _check_supabase_response(saved, f"menyimpan arsip pertandingan {archive_url}")
+            _check_supabase_response(saved, f"menyimpan arsip pertandingan {match_url}")
         except Exception as exc:
             raise RuntimeError(
-                f"{exc}; pertandingan={archive_url}; kolom={','.join(sorted(row.keys()))}"
+                f"{exc}; pertandingan={match_url}; kolom={','.join(sorted(row.keys()))}"
             ) from exc
         saved_count += 1
     return saved_count
