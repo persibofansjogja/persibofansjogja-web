@@ -187,7 +187,14 @@ def fixtures_admin_sync():
             record_fixture_sync_state("failed", message, source="manual")
         except Exception:
             pass
-        return jsonify(error=message, archived_data_preserved=True), 502
+        diagnostics = {
+            key: result.get(key) for key in (
+                "pages_checked", "pages_expected", "pages_failed",
+                "pages_with_fixture_links", "detail_warnings", "detail",
+            ) if result.get(key) is not None
+        }
+        return jsonify(error=message, diagnostics=diagnostics,
+                       archived_data_preserved=True), 502
     try:
         record_fixture_sync_state(
             "success", "Sinkronisasi manual berhasil.", source="manual",
@@ -199,6 +206,9 @@ def fixtures_admin_sync():
     return jsonify(
         ok=True, found=len(result["matches"]), saved=result.get("saved_count", 0),
         skipped_manual=result.get("skipped_manual", 0), updated=result.get("updated"),
+        pages_checked=result.get("pages_checked"),
+        pages_expected=result.get("pages_expected"),
+        detail_warnings=result.get("detail_warnings", []),
         message="Sinkronisasi selesai. Arsip lama yang tidak ditemukan di sumber tetap dipertahankan.",
     )
 
@@ -235,7 +245,14 @@ def fixtures_auto_sync():
             message = result.get("storage_error") or result.get("error") or "iLeague tidak mengembalikan data."
             record_fixture_sync_state("failed", message, source="github_actions",
                                       interval_minutes=interval)
-            return jsonify(error=message, archived_data_preserved=True), 502
+            diagnostics = {
+                key: result.get(key) for key in (
+                    "pages_checked", "pages_expected", "pages_failed",
+                    "pages_with_fixture_links", "detail_warnings", "detail",
+                ) if result.get(key) is not None
+            }
+            return jsonify(error=message, diagnostics=diagnostics,
+                           archived_data_preserved=True), 502
         state_row = record_fixture_sync_state(
             "success", "Sinkronisasi otomatis berhasil.", source="github_actions",
             interval_minutes=interval, found=len(result["matches"]),
@@ -246,12 +263,17 @@ def fixtures_auto_sync():
             saved=result.get("saved_count", 0),
             skipped_manual=result.get("skipped_manual", 0),
             interval_minutes=interval, next_run_at=state_row.get("next_run_at"),
+            pages_checked=result.get("pages_checked"),
+            pages_expected=result.get("pages_expected"),
+            detail_warnings=result.get("detail_warnings", []),
         )
     except Exception as exc:
         try:
             record_fixture_sync_state("failed", str(exc)[:500], source="github_actions")
         except Exception:
             pass
+        logger.exception("Fixture auto-sync failed")
+        logger.exception("Fixture auto-sync failed")
         return jsonify(error="Sinkronisasi otomatis gagal.", details=str(exc)[:500],
                        archived_data_preserved=True), 502
 
